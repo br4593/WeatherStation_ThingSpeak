@@ -49,7 +49,7 @@ extern uint8_t channels_resolution[];
 
 String arduinoCoreVersion = "";
 
-#define maxGPIOPins 49
+#define maxGPIOPins SOC_GPIO_PIN_COUNT // was 49, which read past the core's 40-pin arrays
 #define sentIntervalIfNoActivity 1000L // If no activity for this interval, resend to show connection activity
 
 // Global variables to capture PMW pins

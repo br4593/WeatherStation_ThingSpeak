@@ -31,6 +31,30 @@ This repository contains the code and instructions to set up an ESP32 weather st
 -   Step-Down Converters: Voltage regulators for stable power supply to the components.
 -   Logic Level Converter: Ensures proper voltage translation between components with different logic levels.
 
+## Firmware
+
+Built with [PlatformIO](https://platformio.org/).
+
+1.  Copy `src/secrets.example.h` to `src/secrets.h` and fill it in. Git ignores `secrets.h`, and the build stops if the web login is blank. These values are only defaults: anything saved on the settings page replaces them, even after new firmware is installed.
+2.  Build and upload: `pio run -t upload`
+3.  On first start, join the access point named in `WIFI_CONFIG_AP` and enter your WiFi details.
+
+Other commands:
+
+-   `pio test -e native` runs the unit tests on the PC. It needs `g++`; if the build fails with no message, put its folder first in `PATH`.
+-   `pio run -e esp32s_debug` adds GPIOViewer on port 8080. It has no login, so do not leave it installed.
+
+In use:
+
+-   `http://<station ip>/sensors` shows live readings, `/config` changes the settings, and `/update` installs new firmware. All use the web login (`OTA_USER` and `OTA_PASS` until you change it).
+-   `/config` covers WiFi, logins, ThingSpeak, calibration, timing, LED brightness and sensor addresses. The pages use plain HTTP, so open them only on a network you trust and never forward the port to the internet.
+-   Green LED: on = connected, blinking = no WiFi. Red LED: on = powered, blinking = sensor error.
+-   Hold the config button for 3 to 9 seconds and release it to open the WiFi setup portal. The station restarts when it closes.
+-   Hold the config button for 10 seconds to reset all settings, including the web login, to the values in `secrets.h`. The WiFi network and rain total are kept.
+-   ThingSpeak field 8 is the rain since local midnight, in mm (the field numbers can be changed).
+
+Names use Hungarian prefixes: `b` bool, `n` int, `u8`/`u16`/`u32` unsigned, `f` float, `sz` C string, `str` String, `p` pointer, `a` array, `st` struct, `o` object, `e` enum, `v` function returning nothing, plus `g_` global, `s_` file or function static, `m_` member and `k_` constant.
+
 ## Block Diagram
 
 ![](docs/weather_station_block_diagram.drawio.png)
@@ -94,6 +118,7 @@ For detailed connections and pin assignments, refer to the `wiring_diagram.txt` 
 | 17        | GPIO2     |
 | 16        | GPIO1     |
 | 15        | CFG SW    |
+| 4         | Rain sensor power |
 | EN        | RST SW    |
 
 ## Connectors Wiring

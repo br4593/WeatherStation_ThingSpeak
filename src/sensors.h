@@ -12,4 +12,20 @@ void vSensorsUpdate();
 // reads are then skipped until the next sensor check succeeds.
 bool bReadAdcVolts(uint8_t u8Channel, float &fVolts);
 
+// Checks the sensors now instead of waiting for the next check.
+void vSensorsRecheck();
+// Reads temperature, humidity and pressure again soon, after a calibration.
+void vSensorsRefresh();
+
+// Values without any correction. NAN = no reading.
+struct TRawClimate {
+  float fTemperatureC;
+  float fHumidityPct;
+  float fPressureHpa;
+};
+TRawClimate stSensorsReadRaw();
+// Applies the corrections from the settings.
+struct TReadings;
+void vSensorsCorrect(const TRawClimate &stRaw, TReadings &stReadings);
+
 #endif // SENSORS_H

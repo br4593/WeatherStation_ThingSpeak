@@ -3,13 +3,16 @@
 
 #include <settings_schema.h>
 
-// Loaded once at boot and not changed afterwards: saving restarts the station.
+// Loaded at boot. Afterwards only the calibration on the /debug page changes it; saving
+// on the /config page restarts the station.
 extern TSettings g_stSettings;
 
 void vSettingsBegin();
+// False until a web password was chosen in the setup portal.
+bool bSetupDone();
 // Stores the settings that differ from the built-in defaults.
 bool bSettingsSave(const TSettings &stSettings);
-// Back to the built-in defaults, including the web login from secrets.h.
+// Back to the built-in defaults. The first setup must then be done again.
 void vSettingsReset();
 
 // New WiFi details wait here until the next boot tries them once.

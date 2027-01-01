@@ -34,7 +34,16 @@ bool bIntervalElapsed(uint32_t &u32LastMs, uint32_t u32IntervalMs);
 void vWatchdogBegin();
 void vWatchdogFeed();
 
-// Saves the rain total, then restarts.
-void vRestartStation(const char *szReason);
+// Saves the rain total, then restarts. bFirmwareOk = false leaves new firmware
+// unconfirmed, so that the ESP32 goes back to the previous version.
+void vRestartStation(const char *szReason, bool bFirmwareOk = true);
+
+// Why the last restart happened, for the log and the /sensors page.
+void vRecordRestartReason();
+const char *szRestartReason();
+
+// New firmware must be confirmed once. If it crashes, hangs or loses WiFi before
+// that, the ESP32 starts the previous version again.
+void vFirmwareConfirm();
 
 #endif // STATION_H

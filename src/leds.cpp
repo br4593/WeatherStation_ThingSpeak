@@ -12,17 +12,24 @@ static Ticker s_oTicker;
 static volatile ELedMode s_eGreenMode = ELedMode::Blink;
 static volatile ELedMode s_eRedMode = ELedMode::On;
 
-static void vApply(uint8_t u8Pin, ELedMode eMode, uint8_t u8Brightness, bool bBlinkPhase) {
+static void vApply(uint8_t u8Pin, ELedMode eMode, uint8_t u8Brightness, bool bBlinkPhase,
+                   int &nLastDuty) {
   const bool bOn = eMode == ELedMode::On || (eMode == ELedMode::Blink && bBlinkPhase);
-  analogWrite(u8Pin, bOn ? u8Brightness : 0);
+  const int nDuty = bOn ? u8Brightness : 0;
+  if (nDuty != nLastDuty) { // analogWrite() sets up the PWM hardware again on every call
+    nLastDuty = nDuty;
+    analogWrite(u8Pin, nDuty);
+  }
 }
 
 static void vOnTick() {
   static bool s_bPhase = false;
+  static int s_nGreenDuty = -1;
+  static int s_nRedDuty = -1;
   s_bPhase = !s_bPhase;
   digitalWrite(k_u8PinBuiltinLed, s_bPhase);
-  vApply(k_u8PinGreenLed, s_eGreenMode, g_stSettings.u32GreenBrightness, s_bPhase);
-  vApply(k_u8PinRedLed, s_eRedMode, g_stSettings.u32RedBrightness, s_bPhase);
+  vApply(k_u8PinGreenLed, s_eGreenMode, g_stSettings.u32GreenBrightness, s_bPhase, s_nGreenDuty);
+  vApply(k_u8PinRedLed, s_eRedMode, g_stSettings.u32RedBrightness, s_bPhase, s_nRedDuty);
 }
 
 void vLedsBegin() {

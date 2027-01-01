@@ -75,18 +75,30 @@ bool bReadAdcVolts(uint8_t u8Channel, float &fVolts) {
 }
 
 // The probe also keeps the BME280 driver from waiting on a sensor that is absent.
-static bool bStartSht31() { return bI2cProbe(g_stSettings.u32AddressSht31) && s_oSht31.begin(g_stSettings.u32AddressSht31); }
+static bool bStartSht31() {
+  return bI2cProbe(g_stSettings.u32AddressSht31) && s_oSht31.begin(g_stSettings.u32AddressSht31);
+}
 static bool bStartBme280() {
   return bI2cProbe(g_stSettings.u32AddressBme280) && s_oBme280.begin(g_stSettings.u32AddressBme280);
+}
+
+static void vProbeSensors() {
+  g_stErrors.bAds1115 = !bI2cProbe(g_stSettings.u32AddressAds1115);
+  g_stErrors.bSht31 =
+      g_stErrors.bSht31 ? !bStartSht31() : !bI2cProbe(g_stSettings.u32AddressSht31);
+  g_stErrors.bBme280 =
+      g_stErrors.bBme280 ? !bStartBme280() : !bI2cProbe(g_stSettings.u32AddressBme280);
 }
 
 static void vCheckSensors() {
   const bool bSht31WasDown = g_stErrors.bSht31;
   const bool bBme280WasDown = g_stErrors.bBme280;
 
-  g_stErrors.bAds1115 = !bI2cProbe(g_stSettings.u32AddressAds1115);
-  g_stErrors.bSht31 = g_stErrors.bSht31 ? !bStartSht31() : !bI2cProbe(g_stSettings.u32AddressSht31);
-  g_stErrors.bBme280 = g_stErrors.bBme280 ? !bStartBme280() : !bI2cProbe(g_stSettings.u32AddressBme280);
+  vProbeSensors();
+  if (g_stErrors.bAds1115 && g_stErrors.bSht31 && g_stErrors.bBme280) {
+    vI2cRecover(); // all at once points to the bus, not to the sensors
+    vProbeSensors();
+  }
 
   if ((bSht31WasDown && !g_stErrors.bSht31) || (bBme280WasDown && !g_stErrors.bBme280)) {
     s_bClimateDue = true; // recovered: do not wait for the next interval
@@ -97,33 +109,44 @@ static void vCheckSensors() {
   }
 }
 
-static void vReadClimate() {
-  g_stReadings.fTemperatureC = NAN;
-  g_stReadings.fHumidityPct = NAN;
-  g_stReadings.fPressureHpa = NAN;
-
-  if (!g_stErrors.bSht31 &&
-      !s_oSht31.readBoth(&g_stReadings.fTemperatureC, &g_stReadings.fHumidityPct)) {
+TRawClimate stSensorsReadRaw() {
+  TRawClimate stRaw = {NAN, NAN, NAN};
+  if (!g_stErrors.bSht31 && !s_oSht31.readBoth(&stRaw.fTemperatureC, &stRaw.fHumidityPct)) {
     g_stErrors.bSht31 = true;
   }
-  g_stReadings.fTemperatureC += g_stSettings.fTemperatureOffsetC; // NAN stays NAN
-  if (isfinite(g_stReadings.fHumidityPct)) {
-    g_stReadings.fHumidityPct =
-        constrain(g_stReadings.fHumidityPct + g_stSettings.fHumidityOffsetPct, 0.0f, 100.0f);
-  }
-
   if (!g_stErrors.bBme280) {
     const float fPressurePa = s_oBme280.readPressure();
     if (fPressurePa >= k_fPressureMinPa && fPressurePa <= k_fPressureMaxPa) { // false for NAN
-      g_stReadings.fPressureHpa = s_oBme280.seaLevelForAltitude(
-          g_stSettings.fAltitudeM, fPressurePa / 100.0f + g_stSettings.fPressureOffsetHpa);
+      stRaw.fPressureHpa = fPressurePa / 100.0f;
     } else {
       g_stErrors.bBme280 = true;
     }
   }
+  return stRaw;
+}
 
+void vSensorsCorrect(const TRawClimate &stRaw, TReadings &stReadings) {
+  // NAN stays NAN
+  stReadings.fTemperatureC = stRaw.fTemperatureC + g_stSettings.fTemperatureOffsetC;
+  stReadings.fHumidityPct =
+      isfinite(stRaw.fHumidityPct)
+          ? constrain(stRaw.fHumidityPct + g_stSettings.fHumidityOffsetPct, 0.0f, 100.0f)
+          : NAN;
+  stReadings.fPressureHpa = s_oBme280.seaLevelForAltitude(
+      g_stSettings.fAltitudeM, stRaw.fPressureHpa + g_stSettings.fPressureOffsetHpa);
+}
+
+static void vReadClimate() {
+  vSensorsCorrect(stSensorsReadRaw(), g_stReadings);
   vUploadMarkClimate();
 }
+
+void vSensorsRecheck() {
+  s_u32LastCheckMs = millis();
+  vCheckSensors();
+}
+
+void vSensorsRefresh() { s_bClimateDue = true; }
 
 void vSensorsBegin() {
   vI2cBegin();
@@ -134,7 +157,8 @@ void vSensorsUpdate() {
   if (bIntervalElapsed(s_u32LastCheckMs, k_u32SensorCheckMs)) {
     vCheckSensors();
   }
-  if (bIntervalElapsed(s_u32LastClimateMs, g_stSettings.u32ClimateMinutes * k_u32MinuteMs) || s_bClimateDue) {
+  const uint32_t u32IntervalMs = g_stSettings.u32ClimateMinutes * k_u32MinuteMs;
+  if (bIntervalElapsed(s_u32LastClimateMs, u32IntervalMs) || s_bClimateDue) {
     s_bClimateDue = false;
     s_u32LastClimateMs = millis();
     vReadClimate();

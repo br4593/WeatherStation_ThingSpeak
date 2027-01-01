@@ -5,17 +5,14 @@
 #include "local_clock.h"
 #include "network.h"
 #include "rain.h"
+#include "rain_log.h"
 #include "sensors.h"
 #include "settings.h"
 #include "station.h"
+#include "test_mode.h"
 #include "uploader.h"
 #include "web.h"
 #include "wind.h"
-
-#ifdef STATION_GPIO_VIEWER
-#include "gpio_viewer.h"
-static GPIOViewer s_oGpioViewer;
-#endif
 
 static void vPrintReport() {
   Serial.printf("%s | %.1f C, %.1f %%, %.2f hPa | wind %.1f km/h from %.0f deg | rain %.2f mm | "
@@ -28,29 +25,30 @@ static void vPrintReport() {
 void setup() {
   Serial.begin(115200);
   Serial.println("Booting");
+  vRecordRestartReason();
 
   vWatchdogBegin();
   vSettingsBegin(); // everything below uses the settings
   vLedsBegin();
+  vClockSetTimezone();
+  vRainLogBegin();
   vRainBegin(); // powers the rain sensor, which shares the I2C bus
   vSensorsBegin();
   vNetworkBegin();
   vClockBegin();
   vUploaderBegin();
   vWebBegin();
-
-#ifdef STATION_GPIO_VIEWER
-  s_oGpioViewer.begin();
-#endif
 }
 
 // Nothing here waits for long, except a ThingSpeak upload (usually a few seconds).
 void loop() {
   static uint32_t s_u32LastReportMs = 0;
+  static bool s_bFirmwareConfirmed = false;
 
   vWatchdogFeed();
   vNetworkUpdate();
   vWebUpdate();
+  vTestModeUpdate();
   vClockUpdate();
   vSensorsUpdate();
   vWindUpdate();
@@ -61,7 +59,11 @@ void loop() {
   if (bIntervalElapsed(s_u32LastReportMs, k_u32SerialReportMs)) {
     vPrintReport();
   }
-  if (g_stSettings.u32RestartHours != 0 &&
+  if (!s_bFirmwareConfirmed && millis() >= k_u32ConfirmFirmwareMs) {
+    s_bFirmwareConfirmed = true;
+    vFirmwareConfirm();
+  }
+  if (g_stSettings.u32RestartHours != 0 && !bTestMode() &&
       millis() >= g_stSettings.u32RestartHours * 60 * k_u32MinuteMs) {
     vRestartStation("routine restart");
   }

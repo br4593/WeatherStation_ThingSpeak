@@ -90,27 +90,20 @@ float fHeatIndexC(float fTemperatureC, float fHumidityPct) {
   return static_cast<float>((dHeatIndex - 32.0) * 5.0 / 9.0);
 }
 
-void CRainTracker::vAddCounter(float fCounterMm) {
-  const float fLast = m_stState.fLastCounterMm;
-  m_stState.fTotalMm += fCounterMm >= fLast ? fCounterMm - fLast : fCounterMm;
-  m_stState.fLastCounterMm = fCounterMm;
-}
-
-bool CRainTracker::bSetDay(uint32_t u32Day) {
-  if (m_stState.u32Day == u32Day) {
-    return false;
-  }
-  const bool bNewDay = m_stState.u32Day != 0;
-  m_stState.u32Day = u32Day;
-  if (bNewDay) {
-    m_stState.fTotalMm = 0.0f;
-  }
-  return bNewDay;
-}
-
 bool CUploadQueue::bIsDue(uint32_t u32NowMs) const {
   return m_u8Pending != 0 &&
-         (!m_bAttempted || u32NowMs - m_u32LastAttemptMs >= m_u32MinIntervalMs);
+         (!m_bAttempted || u32NowMs - m_u32LastAttemptMs >= u32GetWaitMs());
+}
+
+uint32_t CUploadQueue::u32GetWaitMs() const {
+  uint32_t u32WaitMs = m_u32MinIntervalMs;
+  for (uint8_t i = 1; i < m_u8Failures && u32WaitMs < k_u32MaxRetryMs; i++) {
+    u32WaitMs *= 2;
+  }
+  // A longer interval chosen by the user is never shortened.
+  const uint32_t u32Limit =
+      m_u32MinIntervalMs > k_u32MaxRetryMs ? m_u32MinIntervalMs : k_u32MaxRetryMs;
+  return u32WaitMs < u32Limit ? u32WaitMs : u32Limit;
 }
 
 void CUploadQueue::vOnAttempt(uint32_t u32NowMs, uint8_t u8SentFlags, bool bSuccess) {
@@ -118,5 +111,46 @@ void CUploadQueue::vOnAttempt(uint32_t u32NowMs, uint8_t u8SentFlags, bool bSucc
   m_u32LastAttemptMs = u32NowMs;
   if (bSuccess) {
     m_u8Pending &= static_cast<uint8_t>(~u8SentFlags);
+    m_u8Failures = 0;
+  } else if (m_u8Failures < UINT8_MAX) {
+    m_u8Failures++;
   }
+}
+
+EButtonEvent CButtonDecoder::eUpdate(bool bDown, uint32_t u32NowMs) {
+  if (bDown != m_bRaw) {
+    m_bRaw = bDown;
+    m_u32RawChangeMs = u32NowMs;
+  }
+  const bool bStable = u32NowMs - m_u32RawChangeMs >= k_u32DebounceMs;
+
+  if (bStable && m_bRaw != m_bDown) {
+    m_bDown = m_bRaw;
+    if (m_bDown) {
+      m_u32DownMs = u32NowMs;
+      if (m_u8Presses == 0 || u32NowMs - m_u32FirstPressMs > k_u32ResetWindowMs) {
+        m_u32FirstPressMs = u32NowMs;
+        m_u8Presses = 0;
+      }
+      return EButtonEvent::None;
+    }
+    if (m_bIgnorePress) { // the end of a press that was already handled, or began before boot
+      m_bIgnorePress = false;
+      m_u8Presses = 0;
+      return EButtonEvent::None;
+    }
+    if (u32NowMs - m_u32FirstPressMs > k_u32ResetWindowMs) {
+      m_u8Presses = 0;
+    } else if (++m_u8Presses >= k_u8ResetPresses) {
+      m_u8Presses = 0;
+      return EButtonEvent::ResetSettings;
+    }
+    return EButtonEvent::None;
+  }
+
+  if (m_bDown && !m_bIgnorePress && u32NowMs - m_u32DownMs >= k_u32PortalMs) {
+    m_bIgnorePress = true;
+    return EButtonEvent::OpenPortal;
+  }
+  return EButtonEvent::None;
 }

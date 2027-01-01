@@ -8,6 +8,11 @@
 
 static uint32_t s_u32LastRequestMs = 0;
 
+void vClockSetTimezone() {
+  setenv("TZ", g_stSettings.szTimezone, 1);
+  tzset();
+}
+
 void vClockBegin() {
   // Sets the timezone too. The system then resyncs by itself every hour.
   configTzTime(g_stSettings.szTimezone, g_stSettings.szNtpServer);
@@ -22,12 +27,16 @@ void vClockUpdate() {
   }
 }
 
-bool bGetLocalDay(uint32_t &u32Day) {
+bool bGetLocalTime(TLocalTime &stLocal) {
   struct tm stTime;
   if (!getLocalTime(&stTime, 0)) {
     return false;
   }
-  u32Day = (stTime.tm_year + 1900) * 10000 + (stTime.tm_mon + 1) * 100 + stTime.tm_mday;
+  stLocal.nYear = stTime.tm_year + 1900;
+  stLocal.nMonth = stTime.tm_mon + 1;
+  stLocal.nDay = stTime.tm_mday;
+  stLocal.u32MinuteOfDay = stTime.tm_hour * 60 + stTime.tm_min;
+  stLocal.u32Epoch = static_cast<uint32_t>(time(nullptr));
   return true;
 }
 

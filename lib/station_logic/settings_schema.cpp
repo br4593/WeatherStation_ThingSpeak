@@ -6,14 +6,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define TEXT_SETTING(key, section, label, type, member, minLength)                                  \
-  {key, section, label, type, offsetof(TSettings, member), minLength, sizeof(TSettings::member) - 1}
-#define NUMBER_SETTING(key, section, label, type, member, minValue, maxValue)                       \
-  {key, section, label, type, offsetof(TSettings, member), minValue, maxValue}
+#define TEXT_SETTING(key, section, label, type, member, minLength) \
+  {key,       section,                                             \
+   label,     type,                                                \
+   offsetof(TSettings, member),                                    \
+   minLength, sizeof(TSettings::member) - 1, nullptr}
+#define NUMBER_SETTING(key, section, label, type, member, minValue, maxValue) \
+  {key, section, label, type, offsetof(TSettings, member), minValue, maxValue, nullptr}
+#define CHOICE_SETTING(key, section, label, member, maxValue, choices) \
+  {key, section,  label,  ESettingType::Choice, offsetof(TSettings, member), \
+   0,   maxValue, choices}
 
 static const char k_szAccess[] = "Login and setup access point";
 static const char k_szThingSpeak[] = "ThingSpeak (field 0 = do not upload)";
 static const char k_szCalibration[] = "Calibration";
+static const char k_szRain[] = "Rain totals";
 static const char k_szTiming[] = "Timing";
 static const char k_szHardware[] = "LEDs and I2C addresses";
 
@@ -22,8 +29,9 @@ const TSettingInfo k_astSettings[] = {
     TEXT_SETTING("web_pass", k_szAccess, "Web password (8+ characters)", ESettingType::Secret,
                  szWebPassword, 8),
     TEXT_SETTING("ap_name", k_szAccess, "Setup access point name", ESettingType::Text,
-                 szPortalName, 0),
-    TEXT_SETTING("ap_pass", k_szAccess, "Setup access point password (8+ characters)",
+                 szPortalName, 1),
+    TEXT_SETTING("ap_pass", k_szAccess,
+                 "Setup access point password (8+ characters, starts as the web password)",
                  ESettingType::Secret, szPortalPassword, 8),
 
     NUMBER_SETTING("ts_channel", k_szThingSpeak, "Channel number", ESettingType::Number, u32Channel,
@@ -66,6 +74,13 @@ const TSettingInfo k_astSettings[] = {
     NUMBER_SETTING("r_factor", k_szCalibration, "Rain multiplier", ESettingType::Decimal,
                    fRainFactor, 0.1, 10),
 
+    CHOICE_SETTING("r_upload", k_szRain, "Rain field on ThingSpeak contains", u32RainUpload, 2,
+                   "Rain today (running total)|Rain since the last upload|Rain per period"),
+    NUMBER_SETTING("r_period", k_szRain, "Period length (minutes, counted from midnight)",
+                   ESettingType::Number, u32RainPeriodMinutes, 5, 1440),
+    CHOICE_SETTING("week_start", k_szRain, "First day of the week", u32FirstWeekday, 6,
+                   "Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday"),
+
     NUMBER_SETTING("climate_min", k_szTiming, "Temperature, humidity, pressure: every (minutes)",
                    ESettingType::Number, u32ClimateMinutes, 1, 1440),
     NUMBER_SETTING("wind_avg_s", k_szTiming, "Wind average and upload: every (seconds)",
@@ -93,6 +108,39 @@ const TSettingInfo k_astSettings[] = {
 };
 const size_t k_nSettingCount = sizeof(k_astSettings) / sizeof(k_astSettings[0]);
 
+const TSettingInfo *pstFindSetting(const char *szKey) {
+  for (size_t i = 0; i < k_nSettingCount; i++) {
+    if (strcmp(k_astSettings[i].szKey, szKey) == 0) {
+      return &k_astSettings[i];
+    }
+  }
+  return nullptr;
+}
+
+const char *szPortalPasswordInUse(const TSettings &stSettings) {
+  return stSettings.szPortalPassword[0] != '\0' ? stSettings.szPortalPassword
+                                                : stSettings.szWebPassword;
+}
+
+void vMakeHostName(const char *szName, char *szHost, size_t nSize) {
+  size_t nLength = 0;
+  for (; *szName != '\0' && nLength + 1 < nSize; szName++) {
+    const unsigned char u8Char = static_cast<unsigned char>(*szName);
+    if (u8Char < 0x80 && isalnum(u8Char)) {
+      szHost[nLength++] = static_cast<char>(tolower(u8Char));
+    } else if (nLength > 0 && szHost[nLength - 1] != '-') {
+      szHost[nLength++] = '-';
+    }
+  }
+  while (nLength > 0 && szHost[nLength - 1] == '-') {
+    nLength--;
+  }
+  szHost[nLength] = '\0';
+  if (nLength == 0) {
+    snprintf(szHost, nSize, "weatherstation");
+  }
+}
+
 static bool bIsPrintable(const char *szText) {
   for (; *szText != '\0'; szText++) {
     const unsigned char u8Char = static_cast<unsigned char>(*szText);
@@ -112,6 +160,7 @@ void vSettingToText(const TSettingInfo &stInfo, const TSettings &stSettings, cha
     snprintf(szText, nSize, "%s", pMember);
     break;
   case ESettingType::Number:
+  case ESettingType::Choice:
     snprintf(szText, nSize, "%lu",
              static_cast<unsigned long>(*reinterpret_cast<const uint32_t *>(pMember)));
     break;
@@ -123,6 +172,16 @@ void vSettingToText(const TSettingInfo &stInfo, const TSettings &stSettings, cha
     snprintf(szText, nSize, "%.7g", static_cast<double>(*reinterpret_cast<const float *>(pMember)));
     break;
   }
+}
+
+bool bParseDecimal(const char *szText, double dMin, double dMax, double &dValue) {
+  char *pEnd = nullptr;
+  const double dParsed = strtod(szText, &pEnd);
+  if (pEnd == szText || *pEnd != '\0' || !(dParsed >= dMin && dParsed <= dMax)) {
+    return false; // the comparison also rejects NAN
+  }
+  dValue = dParsed;
+  return true;
 }
 
 bool bSettingFromText(const TSettingInfo &stInfo, const char *szText, TSettings &stSettings) {
@@ -143,9 +202,9 @@ bool bSettingFromText(const TSettingInfo &stInfo, const char *szText, TSettings 
   char *pEnd = nullptr;
   errno = 0;
   if (stInfo.eType == ESettingType::Decimal) {
-    const double dValue = strtod(szText, &pEnd);
-    if (pEnd == szText || *pEnd != '\0' || !(dValue >= stInfo.dMin && dValue <= stInfo.dMax)) {
-      return false; // the comparison also rejects NAN
+    double dValue = 0.0;
+    if (!bParseDecimal(szText, stInfo.dMin, stInfo.dMax, dValue)) {
+      return false;
     }
     *reinterpret_cast<float *>(pMember) = static_cast<float>(dValue);
     return true;

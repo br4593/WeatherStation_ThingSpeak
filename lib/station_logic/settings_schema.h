@@ -8,11 +8,11 @@
 #include <stdint.h>
 
 struct TSettings {
-  // Login and setup access point. The firmware fills these from secrets.h.
-  char szWebUser[33] = "";
-  char szWebPassword[65] = "";
-  char szPortalName[33] = "";
-  char szPortalPassword[64] = "";
+  // Login and setup access point. No web password = first setup is not done yet.
+  char szWebUser[33] = "admin";
+  char szWebPassword[64] = "";
+  char szPortalName[33] = "WeatherStation"; // the firmware adds a part of the chip ID
+  char szPortalPassword[64] = ""; // blank = same as the web password
 
   // ThingSpeak. Field 0 = do not upload.
   uint32_t u32Channel = 0;
@@ -38,6 +38,11 @@ struct TSettings {
   float fAltitudeM = 63.0f;
   float fRainFactor = 1.0f;
 
+  // Rain totals
+  uint32_t u32RainUpload = 2; // ERainUpload: per period
+  uint32_t u32RainPeriodMinutes = 60;
+  uint32_t u32FirstWeekday = 0; // 0 = Sunday
+
   // Timing
   uint32_t u32ClimateMinutes = 15;
   uint32_t u32WindAverageS = 60;
@@ -55,7 +60,7 @@ struct TSettings {
   uint32_t u32AddressBme280 = 0x76;
 };
 
-enum class ESettingType : uint8_t { Text, Secret, Number, Hex, Decimal };
+enum class ESettingType : uint8_t { Text, Secret, Number, Hex, Decimal, Choice };
 
 struct TSettingInfo {
   const char *szKey; // storage and form name, 15 characters at most
@@ -65,6 +70,7 @@ struct TSettingInfo {
   size_t nOffset;
   double dMin; // text and secrets: shortest and longest length
   double dMax;
+  const char *szChoices; // for Choice: the names of 0, 1, 2..., separated by |
 };
 
 constexpr size_t k_nSettingTextMax = 65; // buffer size that fits every setting as text
@@ -74,10 +80,17 @@ extern const size_t k_nSettingCount;
 
 void vSettingToText(const TSettingInfo &stInfo, const TSettings &stSettings, char *szText,
                     size_t nSize);
+const TSettingInfo *pstFindSetting(const char *szKey); // nullptr if unknown
 // Checks the text and stores it. Returns false and changes nothing if it is invalid.
 bool bSettingFromText(const TSettingInfo &stInfo, const char *szText, TSettings &stSettings);
+// Strict number check, also used for form fields that are not settings.
+bool bParseDecimal(const char *szText, double dMin, double dMax, double &dValue);
 // Checks rules that involve several settings. Returns nullptr when all is well.
 const char *szSettingsConflict(const TSettings &stSettings);
+// Password of the setup access point: "" (open) only until the first setup is done.
+const char *szPortalPasswordInUse(const TSettings &stSettings);
+// Turns the access point name into a valid network name: "My Station" -> "my-station".
+void vMakeHostName(const char *szName, char *szHost, size_t nSize);
 // New WiFi details: a blank password means an open network.
 bool bWifiDetailsValid(const char *szSsid, const char *szPassword);
 

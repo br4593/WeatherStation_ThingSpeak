@@ -35,23 +35,46 @@ This repository contains the code and instructions to set up an ESP32 weather st
 
 Built with [PlatformIO](https://platformio.org/).
 
-1.  Copy `src/secrets.example.h` to `src/secrets.h` and fill it in. Git ignores `secrets.h`, and the build stops if the web login is blank. These values are only defaults: anything saved on the settings page replaces them, even after new firmware is installed.
-2.  Build and upload: `pio run -t upload`
-3.  On first start, join the access point named in `WIFI_CONFIG_AP` and enter your WiFi details.
+There are no passwords or keys in the code: a clone builds as it is, and every station is set up over WiFi.
+
+1.  Build and upload: `pio run -t upload`
+2.  Join the open WiFi network `WeatherStation-XXXX` with a phone or PC. The setup page opens by itself, or go to `http://192.168.4.1`.
+3.  Choose "Configure WiFi", select your network, enter its password, and choose a web user and password for the station. Do this soon after the first start: the setup network has no password until you have chosen one.
+4.  Back on your own network, open `http://weatherstation-xxxx.local/config` (the same name in lower case), log in, and enter the ThingSpeak channel, write key and other settings.
+
+Settings are stored in the ESP32. They survive new firmware, but are not copied to another board.
 
 Other commands:
 
+-   The flash layout is `min_spiffs.csv`. A station with another layout needs one USB upload before it can be updated over WiFi.
 -   `pio test -e native` runs the unit tests on the PC. It needs `g++`; if the build fails with no message, put its folder first in `PATH`.
--   `pio run -e esp32s_debug` adds GPIOViewer on port 8080. It has no login, so do not leave it installed.
 
 In use:
 
--   `http://<station ip>/sensors` shows live readings, `/config` changes the settings, and `/update` installs new firmware. All use the web login (`OTA_USER` and `OTA_PASS` until you change it).
+-   `http://<station ip>/sensors` shows live readings, `/config` changes the settings, `/debug` tests and calibrates the sensors, and `/update` installs new firmware. All use the web login chosen during setup.
 -   `/config` covers WiFi, logins, ThingSpeak, calibration, timing, LED brightness and sensor addresses. The pages use plain HTTP, so open them only on a network you trust and never forward the port to the internet.
 -   Green LED: on = connected, blinking = no WiFi. Red LED: on = powered, blinking = sensor error.
--   Hold the config button for 3 to 9 seconds and release it to open the WiFi setup portal. The station restarts when it closes.
--   Hold the config button for 10 seconds to reset all settings, including the web login, to the values in `secrets.h`. The WiFi network and rain total are kept.
--   ThingSpeak field 8 is the rain since local midnight, in mm (the field numbers can be changed).
+-   If the WiFi network cannot be reached, the setup network opens again. It now uses the web password, unless you set another one on `/config`.
+-   Press the config button so that it stays down. After 3 seconds the WiFi setup portal opens, and the station restarts when it closes. Press the button again to release it; until then it does nothing more.
+-   Push the config button 6 times within 10 seconds (down and up 3 times) to reset all settings, including the web login. The station then starts the first setup again. The rain total is kept.
+-   After a firmware update, leave the station on for 2 minutes. If the new firmware crashes or cannot connect to WiFi before that, the ESP32 goes back to the previous version.
+-   `/sensors` shows why the station last restarted.
+-   `/debug` lists the last 20 uploads with their time, duration and result, to find timeouts. An upload during which the station restarted is listed too. A power cut clears the list.
+-   `/sensors` shows the rain of the last hour and 24 hours, and the totals for today, this week, month and year and the ones before. They are kept over restarts. `/config` can correct the month and year totals.
+-   ThingSpeak field 8 is rain in mm. `/config` sets what it contains:
+    -   Rain today: a running total since midnight. Do not add these values up in ThingSpeak; use the highest value of each day.
+    -   Rain since the last upload: these values can be added up over any time.
+    -   Rain per period (default, hourly): one value per period, sent when it ends. These can be added up too. Each value carries the time its period ended, so ThingSpeak never counts one twice. Periods that cannot be sent wait in flash, 2000 at most (83 days of hourly values), until ThingSpeak can be reached again.
+-   Nothing is measured without power. After a power cut without internet, rain is counted but dated when the time is known again.
+
+Testing and calibrating on `/debug`:
+
+1.  Start test mode. Uploads and rain counting pause for up to 15 minutes, so turning the vane or pouring water leaves no trace in the data.
+2.  Look at the live values. "Scan the I2C bus" lists every device that answers.
+3.  Wind speed: hold the cups still, press "Measure", then "Use". Wind direction: hold the vane in a known direction and choose it. The sensor knows 8 directions, so this is exact to 45 degrees.
+4.  Temperature, humidity, pressure: enter the value of a trusted instrument.
+5.  Rain: tip the bucket by hand, and check that each tip adds 1 tip and about 0.28 mm. Then count from zero, pour a measured amount of water slowly, and calculate the multiplier.
+6.  End test mode.
 
 Names use Hungarian prefixes: `b` bool, `n` int, `u8`/`u16`/`u32` unsigned, `f` float, `sz` C string, `str` String, `p` pointer, `a` array, `st` struct, `o` object, `e` enum, `v` function returning nothing, plus `g_` global, `s_` file or function static, `m_` member and `k_` constant.
 
@@ -117,9 +140,9 @@ For detailed connections and pin assignments, refer to the `wiring_diagram.txt` 
 | 18        | Red LED   |
 | 17        | GPIO2     |
 | 16        | GPIO1     |
-| 15        | CFG SW    |
+| 15        | CFG SW (latching button) |
 | 4         | Rain sensor power |
-| EN        | RST SW    |
+| EN        | RST SW (momentary button) |
 
 ## Connectors Wiring
 

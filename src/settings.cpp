@@ -3,8 +3,6 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
-#include "secrets_check.h"
-
 static constexpr char k_szStorageName[] = "settings";
 static constexpr char k_szKeyNewSsid[] = "new_ssid";
 static constexpr char k_szKeyNewPassword[] = "new_pass";
@@ -14,12 +12,10 @@ TSettings g_stSettings;
 
 static TSettings stDefaults() {
   TSettings stSettings;
-  strlcpy(stSettings.szWebUser, OTA_USER, sizeof(stSettings.szWebUser));
-  strlcpy(stSettings.szWebPassword, OTA_PASS, sizeof(stSettings.szWebPassword));
-  strlcpy(stSettings.szPortalName, WIFI_CONFIG_AP, sizeof(stSettings.szPortalName));
-  strlcpy(stSettings.szPortalPassword, WIFI_CONFIG_PASS, sizeof(stSettings.szPortalPassword));
-  strlcpy(stSettings.szWriteKey, WRITE_TS_API_KEY, sizeof(stSettings.szWriteKey));
-  stSettings.u32Channel = TS_CH + 0; // a blank TS_CH gives 0
+  // The last two bytes of the MAC address tell several stations apart.
+  const uint64_t u64Mac = ESP.getEfuseMac();
+  snprintf(stSettings.szPortalName, sizeof(stSettings.szPortalName), "WeatherStation-%02X%02X",
+           static_cast<unsigned>(u64Mac >> 32 & 0xFF), static_cast<unsigned>(u64Mac >> 40 & 0xFF));
   return stSettings;
 }
 
@@ -39,6 +35,8 @@ void vSettingsBegin() {
   }
   oStorage.end();
 }
+
+bool bSetupDone() { return g_stSettings.szWebPassword[0] != '\0'; }
 
 bool bSettingsSave(const TSettings &stSettings) {
   const TSettings stDefault = stDefaults();

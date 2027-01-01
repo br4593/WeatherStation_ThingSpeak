@@ -6,10 +6,12 @@
 #include "sensors.h"
 #include "settings.h"
 #include "station.h"
+#include "test_mode.h"
 #include "uploader.h"
 
 static CMeanAverager s_oSpeedAverager;
 static CDirectionAverager s_oDirectionAverager;
+static CSteadySampler s_oZero;
 static uint32_t s_u32LastSampleMs = 0;
 static uint32_t s_u32LastAverageMs = 0;
 
@@ -26,6 +28,7 @@ static void vSample() {
                                                 g_stSettings.fWindVoltsMax,
                                                 g_stSettings.fWindSpeedMaxMps));
   }
+  s_oZero.vAdd(g_stReadings.fWindSpeedVolts); // does nothing unless it was started
   if (bReadAdcVolts(k_u8ChannelWindDirection, fVolts)) {
     g_stReadings.fWindDirectionVolts = fVolts;
     if (bVoltsToWindDirection(fVolts, g_stSettings.fDirectionVoltsMax, nDegrees)) {
@@ -52,7 +55,19 @@ void vWindUpdate() {
   if (bIntervalElapsed(s_u32LastSampleMs, k_u32WindSampleMs)) {
     vSample();
   }
-  if (bIntervalElapsed(s_u32LastAverageMs, g_stSettings.u32WindAverageS * k_u32SecondMs)) {
+  if (!bTestMode() &&
+      bIntervalElapsed(s_u32LastAverageMs, g_stSettings.u32WindAverageS * k_u32SecondMs)) {
     vPublishAverages();
   }
 }
+
+void vWindDiscard() {
+  float fIgnored = 0.0f;
+  s_oSpeedAverager.bTakeAverage(fIgnored);
+  s_oDirectionAverager.bTakeAverage(fIgnored);
+  s_oZero.vReset();
+  s_u32LastAverageMs = millis();
+}
+
+void vWindZeroStart() { s_oZero.vStart(); }
+const CSteadySampler &oWindZero() { return s_oZero; }

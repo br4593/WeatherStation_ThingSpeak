@@ -1,9 +1,16 @@
+#include <algorithm>
+#include <calibration.h>
 #include <initializer_list>
+#include <map>
 #include <math.h>
+#include <rain_queue.h>
+#include <rain_tracker.h>
 #include <settings_schema.h>
 #include <station_logic.h>
 #include <string.h>
 #include <unity.h>
+#include <upload_log.h>
+#include <vector>
 
 void setUp() {}
 void tearDown() {}
@@ -88,36 +95,188 @@ static void test_heat_index() {
   TEST_ASSERT_FLOAT_WITHIN(0.5f, 41.0f, fHeatIndexC(32.222f, 70.0f));
 }
 
-static void test_rain_accumulates_and_survives_sensor_restart() {
-  CRainTracker oRain;
-  TEST_ASSERT_FALSE(oRain.bSetDay(20270101));
-  oRain.vAddCounter(1.0f);
-  oRain.vAddCounter(3.0f);
-  oRain.vAddCounter(0.5f); // the sensor restarted from zero
-  TEST_ASSERT_EQUAL_FLOAT(3.5f, oRain.stGetState().fTotalMm);
+// Local time that is 2 hours ahead of UTC.
+static TLocalTime stAt(int nYear, int nMonth, int nDay, int nHour = 12, int nMinute = 0) {
+  TLocalTime stTime = {nYear, nMonth, nDay, static_cast<uint32_t>(nHour * 60 + nMinute), 0};
+  stTime.u32Epoch = static_cast<uint32_t>(n32DayNumber(nYear, nMonth, nDay)) * 86400u +
+                    stTime.u32MinuteOfDay * 60u - 7200u;
+  return stTime;
 }
 
-static void test_rain_restored_after_reboot() {
+static void test_rain_counts_sensor_restart() {
+  CRainTracker oRain;
+  oRain.bSetTime(stAt(2027, 1, 1));
+  oRain.vAddCounter(10000);
+  oRain.vAddCounter(30000);
+  oRain.vAddCounter(5000); // the sensor restarted from zero
+  TEST_ASSERT_EQUAL_UINT32(35000, oRain.stGetState().u32Today);
+}
+
+static void test_rain_survives_restart() {
   CRainTracker oBefore;
-  oBefore.bSetDay(20270101);
-  oBefore.vAddCounter(2.0f);
+  oBefore.bSetTime(stAt(2027, 1, 1, 12));
+  oBefore.vAddCounter(20000);
   CRainTracker oAfter;
   oAfter.vRestore(oBefore.stGetState());
-  oAfter.vAddCounter(2.5f); // the sensor kept its power
-  TEST_ASSERT_FALSE(oAfter.bSetDay(20270101));
-  TEST_ASSERT_EQUAL_FLOAT(2.5f, oAfter.stGetState().fTotalMm);
+  oAfter.vRestore(oBefore.stGetHistory());
+  oAfter.vAddCounter(25000); // the sensor kept its power, and the time is not known yet
+  TEST_ASSERT_EQUAL_UINT32(20000, oAfter.stGetState().u32Today);
+  oAfter.bSetTime(stAt(2027, 1, 1, 12, 20));
+  TEST_ASSERT_EQUAL_UINT32(25000, oAfter.stGetState().u32Today);
+  TEST_ASSERT_EQUAL_UINT32(25000, oAfter.u32GetLastMinutes(60));
+  TEST_ASSERT_EQUAL_UINT32(5000, oAfter.u32GetLastMinutes(10));
 }
 
-static void test_rain_clears_at_midnight_only() {
+static void test_rain_after_long_power_cut() {
   CRainTracker oRain;
-  oRain.vAddCounter(1.0f); // clock not set yet
-  TEST_ASSERT_FALSE(oRain.bSetDay(20270101));
-  TEST_ASSERT_EQUAL_FLOAT(1.0f, oRain.stGetState().fTotalMm);
-  TEST_ASSERT_TRUE(oRain.bSetDay(20270102));
-  TEST_ASSERT_EQUAL_FLOAT(0.0f, oRain.stGetState().fTotalMm);
-  oRain.vCounterCleared();
-  oRain.vAddCounter(0.25f);
-  TEST_ASSERT_EQUAL_FLOAT(0.25f, oRain.stGetState().fTotalMm);
+  oRain.bSetTime(stAt(2027, 1, 10));
+  oRain.vAddCounter(10000);
+  oRain.bSetTime(stAt(2027, 3, 20)); // off for more than a month
+  const TRainState &stState = oRain.stGetState();
+  TEST_ASSERT_EQUAL_UINT32(0, stState.u32Yesterday);
+  TEST_ASSERT_EQUAL_UINT32(0, stState.u32LastWeek);
+  TEST_ASSERT_EQUAL_UINT32(0, stState.u32LastMonth);
+  TEST_ASSERT_EQUAL_UINT32(10000, stState.u32Year);
+  TEST_ASSERT_EQUAL_UINT32(0, oRain.u32GetLastMinutes(1440));
+}
+
+static void test_rain_ignores_small_steps_back() {
+  CRainTracker oRain;
+  oRain.bSetTime(stAt(2027, 1, 2, 0, 30));
+  oRain.vAddCounter(10000);
+  TEST_ASSERT_FALSE(oRain.bSetTime(stAt(2027, 1, 1, 23, 30))); // other timezone
+  TEST_ASSERT_FALSE(oRain.bSetTime(stAt(2027, 1, 2, 0, 30)));
+  TEST_ASSERT_EQUAL_UINT32(10000, oRain.stGetState().u32Today);
+  TEST_ASSERT_EQUAL_UINT32(0, oRain.stGetState().u32Yesterday);
+}
+
+static void test_day_number() {
+  TEST_ASSERT_EQUAL_INT32(0, n32DayNumber(1970, 1, 1));
+  TEST_ASSERT_EQUAL_INT32(20819, n32DayNumber(2027, 1, 1));
+  TEST_ASSERT_EQUAL_INT32(1, n32DayNumber(2028, 3, 1) - n32DayNumber(2028, 2, 29));
+  TEST_ASSERT_EQUAL_INT32(1, n32DayNumber(2027, 3, 1) - n32DayNumber(2027, 2, 28));
+}
+
+// Three years of random rain, compared with totals that are added up independently.
+static void test_rain_three_year_simulation() {
+  static const int anDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  for (int nFirstWeekday = 0; nFirstWeekday < 2; nFirstWeekday++) {
+    CRainTracker oRain;
+    oRain.vConfigure(nFirstWeekday, 60, ERainUpload::Today);
+    uint32_t u32Random = 1, u32Counter = 0;
+    uint32_t u32Day = 0, u32Week = 0, u32Month = 0, u32Year = 0;
+    uint32_t u32OldDay = 0, u32OldWeek = 0, u32OldMonth = 0, u32OldYear = 0;
+    uint32_t au32Hours[24] = {};
+    int nWeekday = 5; // 2027-01-01 is a Friday
+    for (int nYear = 2027; nYear < 2030; nYear++) {
+      u32OldYear = u32Year;
+      u32Year = 0;
+      for (int nMonth = 1; nMonth <= 12; nMonth++) {
+        u32OldMonth = u32Month;
+        u32Month = 0;
+        const int nDays = anDays[nMonth - 1] + (nMonth == 2 && nYear == 2028);
+        for (int nDay = 1; nDay <= nDays; nDay++, nWeekday = (nWeekday + 1) % 7) {
+          u32OldDay = u32Day;
+          u32Day = 0;
+          if (nWeekday == nFirstWeekday) {
+            u32OldWeek = u32Week;
+            u32Week = 0;
+          }
+          for (int nHour = 0; nHour < 24; nHour++) {
+            u32Random = u32Random * 1103515245u + 12345u;
+            const uint32_t u32Units = (u32Random >> 16) % 5 == 0 ? 2794 * (u32Random >> 28) : 0;
+            oRain.bSetTime(stAt(nYear, nMonth, nDay, nHour));
+            if ((u32Random >> 20) % 97 == 0) {
+              u32Counter = 0; // sensor and station restart
+              oRain.vAddCounter(0);
+              CRainTracker oNew;
+              oNew.vConfigure(nFirstWeekday, 60, ERainUpload::Today);
+              oNew.vRestore(oRain.stGetState());
+              oNew.vRestore(oRain.stGetHistory());
+              oRain = oNew;
+              oRain.bSetTime(stAt(nYear, nMonth, nDay, nHour));
+            }
+            u32Counter += u32Units;
+            oRain.vAddCounter(u32Counter);
+            u32Day += u32Units;
+            u32Week += u32Units;
+            u32Month += u32Units;
+            u32Year += u32Units;
+            au32Hours[nHour] = u32Units;
+            uint32_t u32Last24 = 0;
+            for (uint32_t u32Hour : au32Hours) {
+              u32Last24 += u32Hour;
+            }
+            const TRainState &stState = oRain.stGetState();
+            TEST_ASSERT_EQUAL_UINT32(u32Day, stState.u32Today);
+            TEST_ASSERT_EQUAL_UINT32(u32Week, stState.u32Week);
+            TEST_ASSERT_EQUAL_UINT32(u32Month, stState.u32Month);
+            TEST_ASSERT_EQUAL_UINT32(u32Year, stState.u32Year);
+            TEST_ASSERT_EQUAL_UINT32(u32OldDay, stState.u32Yesterday);
+            TEST_ASSERT_EQUAL_UINT32(u32OldWeek, stState.u32LastWeek);
+            TEST_ASSERT_EQUAL_UINT32(u32OldMonth, stState.u32LastMonth);
+            TEST_ASSERT_EQUAL_UINT32(u32OldYear, stState.u32LastYear);
+            TEST_ASSERT_EQUAL_UINT32(u32Units, stState.u32Period);
+            TEST_ASSERT_EQUAL_UINT32(u32Units, oRain.u32GetLastMinutes(60));
+            TEST_ASSERT_EQUAL_UINT32(u32Last24, oRain.u32GetLastMinutes(1440));
+          }
+        }
+      }
+    }
+  }
+}
+
+// Whatever fails or restarts, the uploaded values must add up to the rain that fell.
+static void test_rain_uploads_add_up() {
+  for (ERainUpload eMode : {ERainUpload::SinceLastUpload, ERainUpload::PerPeriod}) {
+    CRainTracker oRain;
+    oRain.vConfigure(0, 30, eMode);
+    uint32_t u32Random = 7, u32Counter = 0, u32Sent = 0, u32Value = 0;
+    int nUploads = 0;
+    for (int nMinute = 0; nMinute < 2880; nMinute++) {
+      u32Random = u32Random * 1103515245u + 12345u;
+      const int nOfDay = nMinute % 1440;
+      oRain.bSetTime(stAt(2027, 1, 1 + nMinute / 1440, nOfDay / 60, nOfDay % 60));
+      if (nMinute < 2800) {
+        u32Counter += (u32Random >> 16) % 3 == 0 ? 2794 : 0;
+      }
+      oRain.vAddCounter(u32Counter);
+      if (nMinute % 200 == 0) {
+        CRainTracker oNew;
+        oNew.vConfigure(0, 30, eMode);
+        oNew.vRestore(oRain.stGetState());
+        oRain = oNew;
+      }
+      TRainEntry stEntry = {};
+      const bool bPeriod = oRain.bGetFinished(stEntry);
+      if (bPeriod) {
+        u32Value = stEntry.u32Units;
+      }
+      if ((bPeriod || oRain.bGetUpload(u32Value)) &&
+          ((u32Random >> 24) % 2 == 0 || nMinute > 2860)) {
+        u32Sent += u32Value;
+        oRain.vOnUploaded(u32Value);
+        nUploads++;
+      }
+    }
+    TEST_ASSERT_EQUAL_UINT32(u32Counter, u32Sent);
+    if (eMode == ERainUpload::PerPeriod) {
+      TEST_ASSERT_TRUE(nUploads <= 95); // at most once per period
+    }
+  }
+}
+
+static void test_rain_today_upload_waits_for_time() {
+  CRainTracker oRain;
+  uint32_t u32Value = 0;
+  oRain.vAddCounter(2794);
+  TEST_ASSERT_FALSE(oRain.bGetUpload(u32Value));
+  oRain.bSetTime(stAt(2027, 1, 1));
+  TEST_ASSERT_TRUE(oRain.bGetUpload(u32Value));
+  TEST_ASSERT_EQUAL_UINT32(2794, u32Value);
+  oRain.vOnUploaded(u32Value); // a running total stays
+  TEST_ASSERT_TRUE(oRain.bGetUpload(u32Value));
+  TEST_ASSERT_EQUAL_UINT32(2794, u32Value);
 }
 
 static void test_upload_keeps_data_until_success() {
@@ -143,13 +302,9 @@ static void test_upload_timer_survives_rollover() {
 }
 
 static const TSettingInfo &stFind(const char *szKey) {
-  for (size_t i = 0; i < k_nSettingCount; i++) {
-    if (strcmp(k_astSettings[i].szKey, szKey) == 0) {
-      return k_astSettings[i];
-    }
-  }
-  TEST_FAIL_MESSAGE(szKey);
-  return k_astSettings[0];
+  const TSettingInfo *pstInfo = pstFindSetting(szKey);
+  TEST_ASSERT_NOT_NULL_MESSAGE(pstInfo, szKey);
+  return *pstInfo;
 }
 
 static void test_wind_calibration() {
@@ -205,12 +360,13 @@ static void test_settings_text_limits() {
   TSettings stSettings;
   char szLong[80];
   memset(szLong, 'a', sizeof(szLong));
-  szLong[65] = '\0';
-  TEST_ASSERT_FALSE(bSettingFromText(stFind("web_pass"), szLong, stSettings));
   szLong[64] = '\0';
+  TEST_ASSERT_FALSE(bSettingFromText(stFind("web_pass"), szLong, stSettings));
+  szLong[63] = '\0';
   TEST_ASSERT_TRUE(bSettingFromText(stFind("web_pass"), szLong, stSettings));
   TEST_ASSERT_EQUAL_STRING(szLong, stSettings.szWebPassword);
-  TEST_ASSERT_EQUAL_STRING("", stSettings.szPortalName); // the next member is untouched
+  TEST_ASSERT_EQUAL_STRING("WeatherStation",
+                           stSettings.szPortalName); // the next member is untouched
   TEST_ASSERT_FALSE(bSettingFromText(stFind("web_pass"), "short", stSettings));
   TEST_ASSERT_FALSE(bSettingFromText(stFind("ts_key"), "KEY\r\nHost: x", stSettings));
 }
@@ -234,6 +390,424 @@ static void test_wifi_details() {
   TEST_ASSERT_FALSE(bWifiDetailsValid("123456789012345678901234567890123", "12345678"));
 }
 
+static void test_setup_network_password() {
+  TSettings stSettings;
+  TEST_ASSERT_EQUAL_STRING("", szPortalPasswordInUse(stSettings)); // open until first setup
+  TEST_ASSERT_TRUE(bSettingFromText(stFind("web_pass"), "web-password", stSettings));
+  TEST_ASSERT_EQUAL_STRING("web-password", szPortalPasswordInUse(stSettings));
+  TEST_ASSERT_TRUE(bSettingFromText(stFind("ap_pass"), "other-password", stSettings));
+  TEST_ASSERT_EQUAL_STRING("other-password", szPortalPasswordInUse(stSettings));
+}
+
+static void test_host_name() {
+  char szHost[33];
+  vMakeHostName("WeatherStation-AB12", szHost, sizeof(szHost));
+  TEST_ASSERT_EQUAL_STRING("weatherstation-ab12", szHost);
+  vMakeHostName(" My  Station! ", szHost, sizeof(szHost));
+  TEST_ASSERT_EQUAL_STRING("my-station", szHost);
+  vMakeHostName("\xD7\xA9", szHost, sizeof(szHost));
+  TEST_ASSERT_EQUAL_STRING("weatherstation", szHost);
+  char szSmall[5];
+  vMakeHostName("abcdefgh", szSmall, sizeof(szSmall));
+  TEST_ASSERT_EQUAL_STRING("abcd", szSmall);
+}
+
+static void test_upload_backs_off_and_recovers() {
+  CUploadQueue oQueue(25000);
+  oQueue.vMark(k_u8PendingWind);
+  const uint32_t au32WaitMs[] = {25000, 50000, 100000, 200000, 400000, 600000, 600000};
+  uint32_t u32Now = 0;
+  for (uint32_t u32WaitMs : au32WaitMs) {
+    oQueue.vOnAttempt(u32Now, k_u8PendingWind, false);
+    TEST_ASSERT_FALSE(oQueue.bIsDue(u32Now + u32WaitMs - 1));
+    TEST_ASSERT_TRUE(oQueue.bIsDue(u32Now + u32WaitMs));
+    u32Now += u32WaitMs;
+  }
+  oQueue.vOnAttempt(u32Now, k_u8PendingWind, true);
+  oQueue.vMark(k_u8PendingWind);
+  TEST_ASSERT_TRUE(oQueue.bIsDue(u32Now + 25000));
+
+  CUploadQueue oSlow(3600000); // the chosen interval is longer than the retry limit
+  oSlow.vMark(k_u8PendingWind);
+  oSlow.vOnAttempt(0, k_u8PendingWind, false);
+  oSlow.vOnAttempt(0, k_u8PendingWind, false);
+  TEST_ASSERT_FALSE(oSlow.bIsDue(3599999));
+  TEST_ASSERT_TRUE(oSlow.bIsDue(3600000));
+}
+
+struct TButtonRun {
+  CButtonDecoder oDecoder;
+  uint32_t u32Now = 0;
+  int nPortal = 0;
+  int nReset = 0;
+
+  void vHold(bool bDown, uint32_t u32Ms) {
+    for (const uint32_t u32End = u32Now + u32Ms; u32Now < u32End; u32Now += 20) {
+      const EButtonEvent eEvent = oDecoder.eUpdate(bDown, u32Now);
+      nPortal += eEvent == EButtonEvent::OpenPortal;
+      nReset += eEvent == EButtonEvent::ResetSettings;
+    }
+  }
+};
+
+static void test_button_left_down_opens_portal_once() {
+  TButtonRun oRun;
+  oRun.vHold(false, 500);
+  oRun.vHold(true, 2500);
+  TEST_ASSERT_EQUAL_INT(0, oRun.nPortal);
+  oRun.vHold(true, 3600000); // a latching button, forgotten for an hour
+  TEST_ASSERT_EQUAL_INT(1, oRun.nPortal);
+  oRun.vHold(false, 500);
+  TEST_ASSERT_EQUAL_INT(0, oRun.nReset);
+  oRun.vHold(true, 4000);
+  TEST_ASSERT_EQUAL_INT(2, oRun.nPortal);
+}
+
+static void test_button_down_at_boot_is_ignored() {
+  TButtonRun oRun;
+  oRun.vHold(true, 60000);
+  oRun.vHold(false, 500);
+  TEST_ASSERT_EQUAL_INT(0, oRun.nPortal + oRun.nReset);
+  oRun.vHold(true, 4000);
+  TEST_ASSERT_EQUAL_INT(1, oRun.nPortal);
+}
+
+static void test_button_three_presses_reset() {
+  TButtonRun oRun;
+  oRun.vHold(false, 500);
+  for (int i = 0; i < 2; i++) {
+    oRun.vHold(true, 1000);
+    oRun.vHold(false, 1000);
+  }
+  TEST_ASSERT_EQUAL_INT(0, oRun.nReset);
+  oRun.vHold(true, 1000);
+  oRun.vHold(false, 1000);
+  TEST_ASSERT_EQUAL_INT(1, oRun.nReset);
+  TEST_ASSERT_EQUAL_INT(0, oRun.nPortal);
+}
+
+static void test_button_slow_presses_and_bounce_do_not_reset() {
+  TButtonRun oRun;
+  oRun.vHold(false, 500);
+  for (int i = 0; i < 6; i++) {
+    oRun.vHold(true, 500);
+    oRun.vHold(false, 6000);
+  }
+  for (int i = 0; i < 50; i++) { // contact bounce
+    oRun.vHold(true, 20);
+    oRun.vHold(false, 20);
+  }
+  TEST_ASSERT_EQUAL_INT(0, oRun.nPortal + oRun.nReset);
+}
+
+static void test_calibration_maths() {
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 45.0f, fDirectionOffset(0, 315));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, -90.0f, fDirectionOffset(270, 0));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 90.0f, fWrapDegrees(45 + fDirectionOffset(90, 45)));
+
+  // The corrected reading must come out as the known value, as the firmware calculates it.
+  const float fOffset = fPressureOffset(1013.2f, 1004.0f, 63.0f);
+  const float fShown = (1004.0f + fOffset) / powf(1.0f - 63.0f / 44330.0f, 5.255f);
+  TEST_ASSERT_FLOAT_WITHIN(0.02f, 1013.2f, fShown);
+
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 20.0f, fWaterTestExpectedMm(100, 50));
+  float fFactor = 0.0f;
+  TEST_ASSERT_FALSE(bWaterTestFactor(20, 5.3f, 19, fFactor));
+  TEST_ASSERT_FALSE(bWaterTestFactor(0, 5.6f, 20, fFactor));
+  TEST_ASSERT_FALSE(bWaterTestFactor(20, 0, 20, fFactor));
+  TEST_ASSERT_TRUE(bWaterTestFactor(20, 16, 57, fFactor));
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.25f, fFactor);
+}
+
+static void test_steady_sampler() {
+  CSteadySampler oSampler;
+  oSampler.vAdd(1.0f);
+  TEST_ASSERT_TRUE(oSampler.eGetState() == CSteadySampler::EState::Idle);
+  oSampler.vStart();
+  for (int i = 0; i < 10; i++) {
+    TEST_ASSERT_TRUE(oSampler.eGetState() == CSteadySampler::EState::Running);
+    oSampler.vAdd(i % 2 == 0 ? 0.98f : 1.02f);
+  }
+  TEST_ASSERT_TRUE(oSampler.eGetState() == CSteadySampler::EState::Steady);
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, oSampler.fGetAverage());
+  oSampler.vStart(); // the cups turned
+  for (int i = 0; i < 10; i++) {
+    oSampler.vAdd(i * 0.1f);
+  }
+  TEST_ASSERT_TRUE(oSampler.eGetState() == CSteadySampler::EState::Failed);
+  oSampler.vStart();
+  oSampler.vAdd(NAN);
+  TEST_ASSERT_TRUE(oSampler.eGetState() == CSteadySampler::EState::Failed);
+}
+
+static void test_test_mode_ends_by_itself() {
+  CTestTimer oTimer;
+  TEST_ASSERT_FALSE(oTimer.bIsExpired(99999999));
+  const uint32_t u32Start = 0xFFFFF000u; // millis() wraps around during the test
+  oTimer.vStart(u32Start);
+  TEST_ASSERT_EQUAL_UINT32(900, oTimer.u32GetSecondsLeft(u32Start));
+  TEST_ASSERT_FALSE(oTimer.bIsExpired(u32Start + 899999));
+  TEST_ASSERT_TRUE(oTimer.bIsExpired(u32Start + 900000));
+  TEST_ASSERT_EQUAL_UINT32(0, oTimer.u32GetSecondsLeft(u32Start + 900001));
+  oTimer.vStop();
+  TEST_ASSERT_FALSE(oTimer.bIsExpired(u32Start + 900001));
+}
+
+static void test_rain_ignores_test_water() {
+  for (int nCase = 0; nCase < 3; nCase++) {
+    CRainTracker oRain;
+    oRain.bSetTime(stAt(2027, 1, 1));
+    oRain.vAddCounter(10000);
+    oRain.vSkipCounter(200000); // test water
+    uint32_t u32Counter = 200000;
+    if (nCase > 0) { // restart during the test, with and without a sensor restart
+      CRainTracker oNew;
+      oNew.vRestore(oRain.stGetState());
+      oRain = oNew;
+      oRain.bSetTime(stAt(2027, 1, 1));
+      u32Counter = nCase == 2 ? 0 : u32Counter;
+    }
+    oRain.vAddCounter(u32Counter);
+    oRain.vAddCounter(u32Counter + 2794); // real rain afterwards
+    TEST_ASSERT_EQUAL_UINT32(12794, oRain.stGetState().u32Today);
+  }
+}
+
+static void test_rain_period_end_times() {
+  CRainTracker oRain;
+  oRain.vConfigure(0, 60, ERainUpload::PerPeriod);
+  TLocalTime stTime = stAt(2027, 1, 1, 12, 20);
+  oRain.bSetTime(stTime);
+  oRain.vAddCounter(2794);
+  const uint32_t u32End = stTime.u32Epoch + 40 * 60;
+  TRainEntry stEntry = {};
+  TEST_ASSERT_TRUE(oRain.bSetTime(stAt(2027, 1, 1, 13, 1)));
+  TEST_ASSERT_TRUE(oRain.bGetFinished(stEntry));
+  TEST_ASSERT_EQUAL_UINT32(u32End, stEntry.u32EndEpoch);
+  TEST_ASSERT_EQUAL_UINT32(2794, stEntry.u32Units);
+  oRain.vOnUploaded(stEntry.u32Units);
+  TEST_ASSERT_FALSE(oRain.bGetFinished(stEntry));
+
+  // A power cut from 13:30 to the next day: the period still ended at 14:00.
+  oRain.vAddCounter(5588);
+  CRainTracker oNew;
+  oNew.vConfigure(0, 60, ERainUpload::PerPeriod);
+  oNew.vRestore(oRain.stGetState());
+  uint32_t u32Value = 0;
+  TEST_ASSERT_FALSE(oNew.bGetUpload(u32Value));
+  stTime = stAt(2027, 1, 2, 9, 30);
+  TEST_ASSERT_TRUE(oNew.bSetTime(stTime));
+  TEST_ASSERT_TRUE(oNew.bGetFinished(stEntry));
+  TEST_ASSERT_EQUAL_UINT32(u32End + 3600, stEntry.u32EndEpoch);
+  TEST_ASSERT_EQUAL_UINT32(2794, stEntry.u32Units);
+}
+
+class CFakeStorage : public IRainStorage {
+public:
+  std::map<uint32_t, std::vector<TRainEntry>> oBlocks;
+  bool bBroken = false;
+
+  bool bFindBlocks(uint32_t &u32First, uint32_t &u32Last) override {
+    if (oBlocks.empty()) {
+      return false;
+    }
+    u32First = oBlocks.begin()->first;
+    u32Last = oBlocks.rbegin()->first;
+    return true;
+  }
+  size_t nRead(uint32_t u32Block, TRainEntry *pstEntries, size_t nMax) override {
+    const auto oFound = oBlocks.find(u32Block);
+    if (oFound == oBlocks.end()) {
+      return 0;
+    }
+    const size_t nCount = oFound->second.size() < nMax ? oFound->second.size() : nMax;
+    std::copy_n(oFound->second.begin(), nCount, pstEntries);
+    return nCount;
+  }
+  bool bAppend(uint32_t u32Block, const TRainEntry &stEntry) override {
+    if (!bBroken) {
+      oBlocks[u32Block].push_back(stEntry);
+    }
+    return !bBroken;
+  }
+  bool bRemove(uint32_t u32Block) override { return !bBroken && oBlocks.erase(u32Block) > 0; }
+};
+
+static void test_rain_queue_full_and_damaged() {
+  CFakeStorage oStorage;
+  static TRainEntry s_astBatch[CRainQueue::k_nBlockEntries];
+  CRainQueue oQueue(oStorage);
+  oQueue.vBegin();
+  TEST_ASSERT_EQUAL_UINT32(0, oQueue.nPeek(s_astBatch));
+  for (uint32_t i = 1; i <= 2050; i++) {
+    TEST_ASSERT_TRUE(oQueue.bAppend({i, i}));
+  }
+  TEST_ASSERT_TRUE(oQueue.bAppend({2050, 7})); // repeated after a restart
+  TEST_ASSERT_EQUAL_UINT32(20, oStorage.oBlocks.size());
+  TEST_ASSERT_EQUAL_UINT32(1950, oQueue.u32GetCount());
+  TEST_ASSERT_EQUAL_UINT32(100, oQueue.nPeek(s_astBatch));
+  TEST_ASSERT_EQUAL_UINT32(101, s_astBatch[0].u32EndEpoch); // the oldest 100 were dropped
+
+  oStorage.bBroken = true;
+  TEST_ASSERT_FALSE(oQueue.bAppend({30000, 1}));
+  TEST_ASSERT_FALSE(oQueue.bRemoveOldest());
+  oStorage.bBroken = false;
+  oStorage.oBlocks.erase(1); // a missing file is skipped
+  oStorage.oBlocks[2].clear();
+  CRainQueue oAgain(oStorage);
+  oAgain.vBegin();
+  TEST_ASSERT_EQUAL_UINT32(100, oAgain.nPeek(s_astBatch));
+  TEST_ASSERT_EQUAL_UINT32(301, s_astBatch[0].u32EndEpoch);
+  while (oAgain.nPeek(s_astBatch) > 0) {
+    TEST_ASSERT_TRUE(oAgain.bRemoveOldest());
+  }
+  TEST_ASSERT_EQUAL_UINT32(0, oAgain.u32GetCount());
+  TEST_ASSERT_TRUE(oStorage.oBlocks.empty());
+}
+
+static void test_rain_entry_json() {
+  char szText[96];
+  const TRainEntry stEntry = {static_cast<uint32_t>(n32DayNumber(2027, 1, 1)) * 86400u + 46800u,
+                              27940};
+  TEST_ASSERT_TRUE(nRainEntryToJson(stEntry, 8, 1.5f, szText, sizeof(szText)) > 0);
+  TEST_ASSERT_EQUAL_STRING("{\"created_at\":\"2027-01-01 13:00:00 +0000\",\"field8\":4.1910}",
+                           szText);
+  TEST_ASSERT_EQUAL_UINT32(0, nRainEntryToJson(stEntry, 8, 1.5f, szText, 20));
+}
+
+// 60 days with long outages, lost replies and restarts that lose the last minutes of the
+// stored state. ThingSpeak must end up with the rain of every hour, at the right time.
+static void test_rain_offline_simulation() {
+  CFakeStorage oStorage;
+  CRainQueue oQueue(oStorage);
+  oQueue.vBegin();
+  CRainTracker oRain;
+  oRain.vConfigure(0, 60, ERainUpload::PerPeriod);
+  TRainState stSaved = {};
+  std::map<uint32_t, uint32_t> oTrue;       // end of the hour -> rain that fell
+  std::map<uint32_t, uint32_t> oThingSpeak; // the same, as received
+  static TRainEntry s_astBatch[CRainQueue::k_nBlockEntries];
+  uint32_t u32Random = 99, u32Counter = 0;
+
+  const auto vRestart = [&]() { // the sensor keeps its power and its counter
+    CRainTracker oNew;
+    oNew.vConfigure(0, 60, ERainUpload::PerPeriod);
+    oNew.vRestore(stSaved);
+    oRain = oNew;
+    oQueue.vBegin();
+  };
+  int nLogged = 0, nCrashes = 0;
+  const auto vStoreFinished = [&]() {
+    TRainEntry stEntry;
+    if (oRain.bGetFinished(stEntry) && oQueue.bAppend(stEntry)) {
+      nLogged++;
+      if (nLogged % 5 == 0) { // a restart before the state could be saved
+        nCrashes++;
+        vRestart();
+        return;
+      }
+      oRain.vOnUploaded(stEntry.u32Units);
+      stSaved = oRain.stGetState();
+    }
+  };
+  const int nMinutes = 60 * 1440;
+  for (int nMinute = 0; nMinute <= nMinutes; nMinute++) {
+    u32Random = u32Random * 1103515245u + 12345u;
+    const uint32_t u32Bits = u32Random >> 16;
+    const bool bOnline = nMinute / 1440 % 9 < 3 || nMinute > nMinutes - 1440; // 6 days offline
+    TLocalTime stTime = stAt(2027, 1, 1, nMinute % 1440 / 60, nMinute % 60);
+    const int nDay = nMinute / 1440;
+    stTime.nMonth = nDay < 31 ? 1 : nDay < 59 ? 2 : 3;
+    stTime.nDay = nDay < 31 ? nDay + 1 : nDay < 59 ? nDay - 30 : nDay - 58;
+    stTime.u32Epoch += nDay * 86400u;
+
+    if (u32Bits % 211 == 0) {
+      vRestart();
+    }
+    vStoreFinished();
+    oRain.bSetTime(stTime);
+    vStoreFinished();
+    oRain.vAddCounter(u32Counter);
+
+    const uint32_t u32End = stTime.u32Epoch / 3600 * 3600 + 3600;
+    if (nMinute < nMinutes) {
+      // Rain in the first half hour only, so a restart cannot move it to the next hour.
+      const uint32_t u32Units = nMinute % 60 < 30 && u32Bits % 11 == 0 ? 2794 : 0;
+      u32Counter += u32Units;
+      oRain.vAddCounter(u32Counter);
+      oTrue[u32End] += u32Units;
+    }
+    if (nMinute % 60 % 5 == 4) {
+      stSaved = oRain.stGetState();
+    }
+    if (bOnline) {
+      const size_t nEntries = oQueue.nPeek(s_astBatch);
+      for (size_t i = 0; i < nEntries; i++) { // ThingSpeak rejects a time it already has
+        oThingSpeak.insert({s_astBatch[i].u32EndEpoch, s_astBatch[i].u32Units});
+      }
+      if (u32Bits % 3 != 0) { // otherwise the reply was lost
+        TEST_ASSERT_TRUE(oQueue.bRemoveOldest());
+      }
+    }
+  }
+  TEST_ASSERT_TRUE(nCrashes > 50);
+  TEST_ASSERT_EQUAL_UINT32(0, oQueue.u32GetCount());
+  TEST_ASSERT_EQUAL_UINT32(oTrue.size(), oThingSpeak.size());
+  for (const auto &oHour : oTrue) {
+    TEST_ASSERT_EQUAL_UINT32(oHour.second, oThingSpeak[oHour.first]);
+  }
+}
+
+static void test_upload_log() {
+  TUploadLog stLog;
+  memset(&stLog, 0xA5, sizeof(stLog)); // memory content after a power cut
+  vUploadLogBegin(stLog);
+  TEST_ASSERT_EQUAL_UINT32(0, stLog.u32Total);
+  TEST_ASSERT_NULL(pstUploadLogGet(stLog, 0));
+  for (uint32_t i = 1; i <= 25; i++) {
+    vUploadLogStart(stLog, i, i % 2 == 0);
+    vUploadLogFinish(stLog, i * 100, i == 7 ? -304 : 200,
+                     i == 7 ? EUploadResult::Timeout : EUploadResult::Ok);
+  }
+  vUploadLogBegin(stLog); // a restart keeps the content
+  TEST_ASSERT_EQUAL_UINT32(25, stLog.u32Total);
+  TEST_ASSERT_EQUAL_UINT32(1, stLog.u32Failed);
+  TEST_ASSERT_EQUAL_UINT32(1, stLog.u32Timeouts);
+  TEST_ASSERT_EQUAL_UINT32(2500, stLog.u32LongestMs);
+  TEST_ASSERT_EQUAL_UINT32(25, pstUploadLogGet(stLog, 0)->u32Epoch);
+  TEST_ASSERT_EQUAL_UINT32(6, pstUploadLogGet(stLog, 19)->u32Epoch);
+  TEST_ASSERT_EQUAL_INT(-304, pstUploadLogGet(stLog, 18)->n16Status);
+  TEST_ASSERT_NULL(pstUploadLogGet(stLog, 20));
+
+  vUploadLogStart(stLog, 26, false);
+  vUploadLogBegin(stLog); // the watchdog restarted the station during the upload
+  TEST_ASSERT_TRUE(pstUploadLogGet(stLog, 0)->eResult == EUploadResult::Interrupted);
+  TEST_ASSERT_EQUAL_UINT32(2, stLog.u32Failed);
+  vUploadLogBegin(stLog);
+  TEST_ASSERT_EQUAL_UINT32(2, stLog.u32Failed); // counted only once
+
+  stLog.u32Total ^= 1;
+  vUploadLogBegin(stLog);
+  TEST_ASSERT_EQUAL_UINT32(0, stLog.u32Total);
+}
+
+static void test_uploads_keep_period_end_free() {
+  TLocalTime stTime = stAt(2027, 1, 1, 12, 59);
+  const uint32_t u32Minute = stTime.u32Epoch;
+  const auto bNear = [&](int nHour, int nMinute, uint32_t u32Second, uint32_t u32Period) {
+    stTime.u32MinuteOfDay = static_cast<uint32_t>(nHour * 60 + nMinute);
+    stTime.u32Epoch = u32Minute + u32Second;
+    return bNearPeriodEnd(stTime, u32Period);
+  };
+  TEST_ASSERT_FALSE(bNear(12, 59, 29, 60));
+  TEST_ASSERT_TRUE(bNear(12, 59, 30, 60));
+  TEST_ASSERT_TRUE(bNear(13, 0, 0, 60));
+  TEST_ASSERT_TRUE(bNear(13, 0, 2, 60));
+  TEST_ASSERT_FALSE(bNear(13, 0, 3, 60));
+  TEST_ASSERT_FALSE(bNear(12, 59, 40, 1440));
+  TEST_ASSERT_TRUE(bNear(23, 59, 40, 1000)); // midnight ends a period that does not fit
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_wind_speed_follows_datasheet);
@@ -245,9 +819,14 @@ int main() {
   RUN_TEST(test_mean_resets_after_take);
   RUN_TEST(test_vpd);
   RUN_TEST(test_heat_index);
-  RUN_TEST(test_rain_accumulates_and_survives_sensor_restart);
-  RUN_TEST(test_rain_restored_after_reboot);
-  RUN_TEST(test_rain_clears_at_midnight_only);
+  RUN_TEST(test_rain_counts_sensor_restart);
+  RUN_TEST(test_rain_survives_restart);
+  RUN_TEST(test_rain_after_long_power_cut);
+  RUN_TEST(test_rain_ignores_small_steps_back);
+  RUN_TEST(test_day_number);
+  RUN_TEST(test_rain_three_year_simulation);
+  RUN_TEST(test_rain_uploads_add_up);
+  RUN_TEST(test_rain_today_upload_waits_for_time);
   RUN_TEST(test_upload_keeps_data_until_success);
   RUN_TEST(test_upload_timer_survives_rollover);
   RUN_TEST(test_wind_calibration);
@@ -256,5 +835,22 @@ int main() {
   RUN_TEST(test_settings_text_limits);
   RUN_TEST(test_settings_conflicts);
   RUN_TEST(test_wifi_details);
+  RUN_TEST(test_setup_network_password);
+  RUN_TEST(test_host_name);
+  RUN_TEST(test_upload_backs_off_and_recovers);
+  RUN_TEST(test_button_left_down_opens_portal_once);
+  RUN_TEST(test_button_down_at_boot_is_ignored);
+  RUN_TEST(test_button_three_presses_reset);
+  RUN_TEST(test_button_slow_presses_and_bounce_do_not_reset);
+  RUN_TEST(test_calibration_maths);
+  RUN_TEST(test_steady_sampler);
+  RUN_TEST(test_test_mode_ends_by_itself);
+  RUN_TEST(test_rain_ignores_test_water);
+  RUN_TEST(test_rain_period_end_times);
+  RUN_TEST(test_rain_queue_full_and_damaged);
+  RUN_TEST(test_rain_entry_json);
+  RUN_TEST(test_rain_offline_simulation);
+  RUN_TEST(test_upload_log);
+  RUN_TEST(test_uploads_keep_period_end_free);
   return UNITY_END();
 }

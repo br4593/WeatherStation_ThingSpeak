@@ -32,8 +32,9 @@ constexpr uint32_t k_u32AdcTimeoutMs = 50;
 constexpr uint32_t k_u32WindSampleMs = 1 * k_u32SecondMs;
 constexpr uint32_t k_u32RainSampleMs = 10 * k_u32SecondMs;
 constexpr uint32_t k_u32RainSaveMs = 5 * k_u32MinuteMs; // limits flash wear
-constexpr uint32_t k_u32RainPowerOffMs = 500;
 constexpr uint32_t k_u32RainSettleMs = 1000;
+constexpr uint32_t k_u32RainPowerOffMs = 500;
+constexpr uint32_t k_u32RainTestSampleMs = 1 * k_u32SecondMs; // in test mode
 constexpr uint32_t k_u32NtpRetryMs = 1 * k_u32MinuteMs;
 constexpr uint32_t k_u32SerialReportMs = 1 * k_u32MinuteMs;
 
@@ -41,9 +42,13 @@ constexpr uint32_t k_u32WifiReconnectMs = 30 * k_u32SecondMs;
 constexpr uint32_t k_u32ConnectTimeoutS = 30; // must stay below the watchdog timeout
 constexpr uint32_t k_u32PortalTimeoutS = 180;
 constexpr uint32_t k_u32PortalMaxMs = 15 * k_u32MinuteMs; // even if a phone stays connected
-constexpr uint32_t k_u32ButtonPortalMs = 3 * k_u32SecondMs;
-constexpr uint32_t k_u32ButtonResetMs = 10 * k_u32SecondMs;
+constexpr uint32_t k_u32ButtonPollMs = 20;
 
-constexpr uint32_t k_u32WatchdogTimeoutS = 60;
+constexpr uint32_t k_u32RequestGapMs = 16 * k_u32SecondMs; // ThingSpeak: 15 s at least
+constexpr uint32_t k_u32NoReplyRestartMs = 120 * k_u32MinuteMs; // ThingSpeak never answered
+
+// The slowest possible upload (DNS, connect, TLS, reply) takes about 55 s.
+constexpr uint32_t k_u32WatchdogTimeoutS = 90;
+constexpr uint32_t k_u32ConfirmFirmwareMs = 2 * k_u32MinuteMs;
 
 #endif // CONFIG_H

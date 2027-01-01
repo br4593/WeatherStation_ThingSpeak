@@ -204,6 +204,12 @@ void vWebOnAdminAction(const char *szUri, void (*pHandler)()) {
 
 void vWebSendPage() {
   vSendHeaders();
+  // A cookie, because the page needs it before it shows its first text.
+  const bool bHebrew = g_stSettings.u32Language == static_cast<uint32_t>(ELanguage::Hebrew);
+  const bool bEnglish = g_stSettings.u32Language == static_cast<uint32_t>(ELanguage::English);
+  s_pServer->sendHeader("Set-Cookie", String("language=") +
+                                          (bHebrew ? "he" : bEnglish ? "en" : "browser") +
+                                          "; Path=/; SameSite=Strict");
   s_pServer->sendHeader("Content-Encoding", "gzip");
   s_pServer->send_P(200, "text/html", reinterpret_cast<const char *>(k_au8WebPage),
                     sizeof(k_au8WebPage));

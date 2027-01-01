@@ -2,8 +2,10 @@
 
 from pathlib import Path
 import gzip
+import json
 import re
 import subprocess
+import sys
 
 Import("env")
 
@@ -38,7 +40,20 @@ write(
     f'#define BUILD_VERSION "{version}"\n#define BUILD_COMMIT "{build}"\n',
 )
 
-page = gzip.compress((root / "web" / "index.html").read_bytes(), 9, mtime=0)
+sys.dont_write_bytecode = True  # no __pycache__ folder in tools
+sys.path.insert(0, str(root / "tools"))
+from hebrew import missing_texts
+
+missing = missing_texts(root)
+if missing:
+    raise RuntimeError("web/he.json has no Hebrew for:\n" + "\n".join(missing))
+hebrew = json.loads((root / "web" / "he.json").read_text(encoding="utf-8"))
+hebrew = json.dumps(hebrew, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+html = (root / "web" / "index.html").read_text(encoding="utf-8")
+if html.count("'@he.json@'") != 1:
+    raise RuntimeError("web/index.html must contain '@he.json@' once")
+html = html.replace("'@he.json@'", hebrew)
+page = gzip.compress(html.encode("utf-8"), 9, mtime=0)
 write(
     "web_page_gz.h",
     "static const unsigned char k_au8WebPage[] PROGMEM = {"

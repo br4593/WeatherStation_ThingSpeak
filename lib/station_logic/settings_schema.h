@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+enum class ELanguage : uint32_t { Browser, English, Hebrew };
+
 struct TSettings {
   // Login and setup access point. No web password = first setup is not done yet.
   char szWebUser[33] = "admin";
@@ -37,6 +39,8 @@ struct TSettings {
   float fPressureOffsetHpa = 0.0f;
   float fAltitudeM = 63.0f;
   float fRainFactor = 1.0f;
+
+  uint32_t u32Language = 0; // ELanguage: of the web pages, until the visitor chooses one
 
   // Units on the web pages. Uploads and stored values are always metric.
   uint32_t u32UnitTemperature = 0;

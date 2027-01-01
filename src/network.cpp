@@ -91,7 +91,7 @@ static void vSetUpPortal() {
   }
   static const char *s_aszMenu[] = {"wifi", "exit"};
   s_oManager.setMenu(s_aszMenu, 2);
-  s_oManager.setTitle("Bar's Weather Station");
+  s_oManager.setTitle("Rodoy Family Weather Station");
   s_oManager.setCustomHeadElement(k_szPortalStyle);
   s_oManager.setDebugOutput(false);
   s_oManager.setConnectTimeout(k_u32ConnectTimeoutS);

@@ -440,6 +440,10 @@ static void test_unit_settings() {
   TEST_ASSERT_EQUAL_UINT32(3, stSettings.u32UnitWind);
   TEST_ASSERT_FALSE(bSettingFromText(stFind("u_wind"), "4", stSettings));
   TEST_ASSERT_FALSE(bSettingFromText(stFind("u_temp"), "2", stSettings));
+  TEST_ASSERT_EQUAL_UINT32(static_cast<uint32_t>(ELanguage::Browser), stSettings.u32Language);
+  TEST_ASSERT_TRUE(bSettingFromText(stFind("u_lang"), "2", stSettings));
+  TEST_ASSERT_EQUAL_UINT32(static_cast<uint32_t>(ELanguage::Hebrew), stSettings.u32Language);
+  TEST_ASSERT_FALSE(bSettingFromText(stFind("u_lang"), "3", stSettings));
   for (size_t i = 0; i < k_nSettingCount; i++) { // every choice needs a name
     const TSettingInfo &stInfo = k_astSettings[i];
     TEST_ASSERT_NOT_NULL(stInfo.szUnit);

@@ -23,7 +23,7 @@
 
 // The web page chooses an icon by these names.
 static const char k_szAccess[] = "Login and setup network";
-static const char k_szUnits[] = "Units";
+static const char k_szUnits[] = "Language and units";
 static const char k_szThingSpeak[] = "ThingSpeak";
 static const char k_szCalibration[] = "Calibration";
 static const char k_szRain[] = "Rain totals";
@@ -39,6 +39,9 @@ const TSettingInfo k_astSettings[] = {
     TEXT_SETTING("ap_pass", k_szAccess, "New setup network password", ESettingType::Secret,
                  szPortalPassword, 8, "Starts as the login password"),
 
+    CHOICE_SETTING("u_lang", k_szUnits, "Default language", u32Language, 2,
+                   "Same as the visitor's browser|English|Hebrew",
+                   "For visitors who have not used the language button."),
     CHOICE_SETTING("u_temp", k_szUnits, "Temperature", u32UnitTemperature, 1,
                    DEGREE "C|" DEGREE "F", ""),
     CHOICE_SETTING("u_wind", k_szUnits, "Wind", u32UnitWind, 3, "km/h|m/s|mph|knots", ""),

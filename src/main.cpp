@@ -27,7 +27,7 @@ static void vPrintReport() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.printf("Bar's Weather Station %s (%s)\n", k_szVersion, k_szBuild);
+  Serial.printf("Rodoy Family Weather Station %s (%s)\n", k_szVersion, k_szBuild);
   vRecordRestartReason();
 
   vWatchdogBegin();

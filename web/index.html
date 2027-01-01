@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<!-- The whole web interface. tools/build_info.py packs it into the firmware. It must work
+     without internet, so it loads nothing from other websites. -->
+<html lang="en"><head><meta charset="utf-8"><title>Bar's Weather Station</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='10' fill='%230a4f66'/%3E%3Cpath d='M24 5C18 13 12 20 12 29a12 12 0 0 0 24 0C36 20 30 13 24 5Z' fill='%23fff'/%3E%3Cpath d='M4 24h6l3 4h20v-5l12 7.5L33 38v-5H13l-3 4H4l3-6.5Z' fill='%23ff7048'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--soft:#e9f4f4;--ink:#10242c;--dim:#4d636c;--line:#c9dadd;--sea:#0a4f66;--act:#0a4f66;--onact:#fff;--hot:#ff7048;--bad:#b3261e;--ok:#14695a;--c1:#0086b0;--c2:#d94e28}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1a21;--soft:#12272f;--ink:#e6f1f3;--dim:#9fb6be;--line:#29434d;--sea:#0a3c4e;--act:#8ed6e4;--onact:#08222c;--bad:#ff9d8f;--ok:#7fd6c0;--c1:#1c96bf;--c2:#e0603a}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.in{max-width:1160px;margin:auto;padding-inline:max(16px,3vw)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,4.6vw,46px);line-height:1.08;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:24px;line-height:1.2;letter-spacing:-.01em}h3{font-size:18px}
+a{color:var(--act)}small,.dim{color:var(--dim);font-size:14px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:-4px}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 18px;border:0;border-radius:10px;background:var(--act);color:var(--onact);font:inherit;font-weight:600;line-height:1.2;text-decoration:none;cursor:pointer}
+button.alt,.btn.alt{background:none;color:var(--act);box-shadow:inset 0 0 0 1.5px var(--act)}
+button:disabled{opacity:.45;cursor:default}
+input,select{display:block;width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;line-height:1.3}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+header{background:var(--sea);color:#fff}header .in{display:flex;align-items:center;gap:20px;min-height:68px}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:700;font-size:19px;margin-right:auto;min-height:44px}.brand svg{width:42px;height:42px;flex:none}
+.wave{fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}.wave .off{opacity:.28}.wave .cut{display:none}.wave.none .cut{display:block}#sig{background:none;color:#fff;width:44px;padding:0;flex:none}#sig .wave{width:28px;height:28px}#sig .weak{color:#ff9a7d}.sigbox{display:flex;align-items:center;gap:16px;padding:14px 0}.sigbox .wave{width:56px;height:56px;flex:none;color:var(--act)}.sigbox .wave.weak{color:var(--bad)}.sigbox b{display:block;font-size:20px;line-height:1.3}
+nav{display:flex;gap:4px}nav a{display:flex;align-items:center;gap:7px;color:#fff;text-decoration:none;min-height:44px;padding:6px 13px;border-radius:10px;font-weight:600;font-size:15px}
+nav a[aria-current]{background:#fff;color:#0a4f66}nav .lock{width:13px;height:13px;stroke-width:2.4;opacity:.8}
+.note{padding-block:12px;font-weight:600;display:none}.note .in{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}.note.on{display:block}
+#test{background:var(--hot);color:#2b0d04}#test button{margin-left:auto;background:#2b0d04;color:#fff}#lost{background:#ffe2dc;color:#7d1710}#mode{background:var(--soft);padding-block:6px}#mode button{margin-left:auto}#mode small{font-weight:400}
+main>section{display:none}main>section.on{display:block}
+.sky{background:linear-gradient(#0a4f66,#1c87a0 62%,#7cc9cd);color:#fff;position:relative;overflow:hidden}
+@media(prefers-color-scheme:dark){.sky{background:linear-gradient(#082735,#0e4c61 62%,#2c7f8b)}}
+.sky>.land{position:absolute;left:0;bottom:-1px;width:100%;height:150px}
+.sky .in{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:24px;align-items:center;padding-block:34px 44px}
+.temp{font-size:clamp(84px,13vw,150px);font-weight:700;line-height:1;letter-spacing:-.05em;margin:14px 0 6px;font-variant-numeric:tabular-nums}.temp sup{font-size:.34em;letter-spacing:0;vertical-align:1.25em;margin-left:.1em;line-height:0}
+#compass{width:100%;display:block}#vane{transition:transform 1.2s ease-out;transform-origin:200px 200px}
+.now{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-block:30px}
+.now>div{padding:4px 22px;border-left:1.5px solid var(--line)}.now>div:first-child{padding-left:0;border:0}
+.now b,.big{display:block;font-weight:700;font-size:34px;line-height:1.2;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.now b span,.big span{font-size:17px;letter-spacing:0;font-weight:600}
+.now .fault{font-size:19px;color:var(--bad);letter-spacing:0;padding-block:8px}
+.rain{background:var(--soft);padding-block:36px}.rain h2{margin-bottom:20px}.pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 48px}
+.bar{display:grid;grid-template-columns:92px minmax(0,1fr) 84px;gap:10px;align-items:center;min-height:32px}.bar i{display:block;height:18px;border-radius:0 9px 9px 0;background:var(--line);min-width:3px}.bar.hi i{background:#1c87a0}.bar.hi{font-weight:700}.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+details.units{margin:22px 0}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px;font-weight:600;list-style:none}summary::-webkit-details-marker{display:none}summary::after{content:"";width:9px;height:9px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 4px 0 auto}details[open]>summary::after{transform:rotate(225deg);margin-top:5px}
+.units summary{width:max-content;color:var(--act)}.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.head{padding-block:34px 20px}.head p{margin-top:8px;max-width:64ch;color:var(--dim)}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px;align-items:start}
+.sens{border-top:2px solid var(--ink);padding-block:20px 30px}.sens>h2{display:flex;align-items:center;gap:10px}.sens>h2 svg{width:26px;height:26px}
+.st{flex:none;margin-left:auto;font-size:14px;font-weight:600;letter-spacing:0;color:var(--ok)}.st.no{color:var(--bad)}.sens .big{margin:10px 0 2px}
+ol{margin:16px 0 0;padding-left:22px}ol li{padding:0 0 16px 6px}ol li::marker{font-weight:700}li p{margin-bottom:8px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}.row>label,.row>.f{flex:1 1 110px}
+.f{display:block}.f>span{display:block;font-weight:600;font-size:15px;margin-bottom:4px}.f small{display:block;margin-top:4px}.u{position:relative;display:block}.u em{position:absolute;right:13px;top:11px;font-style:normal;color:var(--dim);pointer-events:none}.u input{padding-right:var(--p,14px)}
+.f.err input,.f.err select{border-color:var(--bad)}.f .e{color:var(--bad);font-weight:600;font-size:14px;margin-top:4px;display:none}.f.err .e{display:block}
+.group{border-top:1.5px solid var(--line)}.group>summary{min-height:68px;font-size:18px}.group>summary small{font-weight:400;margin-left:4px}.group>summary svg{color:var(--act);width:24px;height:24px}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 22px;padding:4px 0 28px}
+.save{position:sticky;bottom:0;background:var(--bg);border-top:1.5px solid var(--line);z-index:2}.save .in{display:flex;gap:12px;align-items:center;padding-block:12px;flex-wrap:wrap}.save p{margin-right:auto}
+dl{margin:14px 0 0}dl div{display:flex;gap:16px;justify-content:space-between;padding:9px 0;border-top:1px solid var(--line)}dt{color:var(--dim)}dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}
+.ver{background:var(--sea);color:#fff;border-radius:16px;padding:24px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:30px}.ver>svg{width:72px;height:72px}.ver b{font-size:32px;display:block;line-height:1.15}.ver a{margin-left:auto;background:#fff;color:#0a4f66}
+table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:left;font-size:14px;color:var(--dim)}th,td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
+footer{border-top:1.5px solid var(--line);margin-top:30px;padding-block:20px 28px}footer .in{display:flex;flex-wrap:wrap;gap:6px 24px;justify-content:space-between}
+dialog{border:0;border-radius:18px;padding:26px;width:min(460px,calc(100vw - 32px));background:var(--bg);color:var(--ink)}dialog::backdrop{background:#04141bb0}dialog p{margin:10px 0 0;white-space:pre-line}dialog .row{margin-top:22px;justify-content:flex-end}
+#toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:12px;font-weight:600;max-width:calc(100vw - 32px);width:max-content;z-index:5;visibility:hidden}#toast.on{visibility:visible}
+.day{padding-block:36px 6px}.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:34px 48px;margin-top:20px}.charts h3{display:flex;flex-wrap:wrap;gap:0 16px;align-items:baseline}.charts h3 small{font-weight:400}.charts h3 i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:4px}
+.plot{position:relative;margin-top:8px;touch-action:pan-y;border-radius:6px}.plot svg{display:block;width:100%}.plot text,.rose text{font-size:12px;fill:var(--dim)}.grid{stroke:var(--line);stroke-width:1}.tip{position:absolute;top:0;background:var(--ink);color:var(--bg);border-radius:8px;padding:6px 10px;font-size:13px;line-height:1.35;pointer-events:none;white-space:nowrap;visibility:hidden}.tip b{font-size:15px}
+.rose svg{display:block;width:100%;max-width:260px;margin:8px auto}.rose path{fill:var(--c1);stroke:var(--bg);stroke-width:2;cursor:pointer}.scroll{overflow-x:auto}.scroll td{font-variant-numeric:tabular-nums;white-space:nowrap}
+.live{display:flex;align-items:center;gap:20px;margin:14px 0 8px;flex-wrap:wrap}.live>div{flex:1 1 150px}.sens .live .big{margin:0}.pic{width:112px;height:112px;flex:none}.pic .line{fill:none;stroke:var(--line);stroke-width:8;stroke-linecap:round}.pic .fill{fill:none;stroke:var(--c1);stroke-width:8;stroke-linecap:round}.pic .body{fill:var(--c1)}.pic .hand{fill:var(--c2)}.pic .glass{fill:var(--soft);stroke:var(--line);stroke-width:2}.pic text{fill:var(--dim);font-size:11px;font-weight:600;text-anchor:middle}.pic .move{transition:transform 1.2s ease-out,stroke-dasharray 1.2s ease-out;transform-box:view-box;transform-origin:60px 60px}.pic .x{display:none;stroke:var(--bad);stroke-width:5;stroke-linecap:round}.pic.off .val{opacity:.18}.pic.off .x.dead{display:block}
+.pick label{display:flex;gap:12px;padding:12px 0;cursor:pointer}.pick input{width:22px;min-height:22px;flex:none;margin:2px 0 0;accent-color:var(--act)}.pick small{display:block}#ro .verdict{font-size:20px;font-weight:700;color:var(--ok)}#ro .verdict.no{color:var(--bad)}#ro>*{margin-bottom:10px}
+.dev{border-top:1.5px solid var(--line);padding-block:16px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center}.dev code{font:700 20px/1.3 ui-monospace,Consolas,monospace;width:64px}.dev>div{flex:1 1 220px}.dev .st{margin-left:0}
+progress{width:100%;height:10px;accent-color:var(--act)}#lf{display:grid;gap:16px;max-width:360px}#lf .e{color:var(--bad);font-weight:600;min-height:1.5em}#again::backdrop{background:#04141bf2}#again #lf{margin-top:16px}
+@media(max-width:860px){.fields{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:minmax(0,1fr)}.charts{grid-template-columns:minmax(0,1fr)}header nav a{padding-inline:10px}.sky .in{grid-template-columns:minmax(0,1fr) minmax(0,320px)}}
+@media(max-width:700px){
+header nav{position:fixed;inset:auto 0 0;background:var(--sea);z-index:4;display:grid;grid-template-columns:repeat(4,1fr);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}header nav a{flex-direction:column;gap:2px;font-size:13px;padding:6px 2px;position:relative}nav .lock{position:absolute;top:7px;left:calc(50% + 13px)}
+body{padding-bottom:70px}.save{bottom:66px}.sky .in{grid-template-columns:minmax(0,1fr);padding-block:26px 34px}#compass{max-width:340px;margin:auto}
+.now{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 0}.now>div:nth-child(odd){padding-left:0;border:0}.pairs{grid-template-columns:minmax(0,1fr)}.four{grid-template-columns:repeat(2,minmax(0,1fr))}.ver a{margin-left:0;width:100%}.group>summary small{display:none}#toast{bottom:84px}.now b{font-size:28px;white-space:nowrap}.now .fault{white-space:normal}.now>div{padding-inline:16px 0}.sens>h2{font-size:21px}}
+@media(max-width:460px){.fields{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){#vane,.pic .move{transition:none}}
+[hidden]{display:none!important}td.no{color:var(--bad);font-weight:600}.warn{padding:14px 0;font-weight:600;color:var(--bad)}.big+.adm{margin-top:2px}
+@media(max-width:460px){table{font-size:14px}th,td{padding-right:8px}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="logo" viewBox="0 0 48 48"><path d="M24 3C18 11 10.5 19.5 10.5 29a13.500 13.500 0 0 0 27 0C37.500 19.500 30 11 24 3Z" fill="#fff"/><path d="M24 3c6 8 13.500 16.500 13.500 26A13.500 13.500 0 0 1 24 42.500Z" fill="#bfe4e6"/><path d="M2 24h7l3 4h21v-5l13 7.500L33 38v-5H12l-3 4H2l3-6.500Z" fill="#ff7048" stroke="#0a4f66" stroke-width="1.600" stroke-linejoin="round"/></symbol>
+<symbol id="home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4Z"/></symbol>
+<symbol id="gauge" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0M12 14l4-5M8 18h8"/></symbol>
+<symbol id="cog" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+<symbol id="chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="wind" viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3M3 13h15a3 3 0 1 1-3 3M3 17h7"/></symbol>
+<symbol id="dir" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.500 8.500-2 5-5 2 2-5Z"/></symbol>
+<symbol id="thermo" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0ZM12 9v8"/></symbol>
+<symbol id="press" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m12 12 3-4M7 12h.01M12 7h.01M17 12h.01"/></symbol>
+<symbol id="drop" viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11Z"/></symbol>
+<symbol id="wifi" viewBox="0 0 24 24"><path d="M3 9a13 13 0 0 1 18 0M6 13a8.500 8.500 0 0 1 12 0M9 16.500a4 4 0 0 1 6 0M12 20h.01"/></symbol>
+<symbol id="up" viewBox="0 0 24 24"><path d="M12 16V5M7 10l5-5 5 5M4 20h16"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="ruler" viewBox="0 0 24 24"><path d="M3 8h18v8H3ZM7 8v4M11 8v3M15 8v4M19 8v3"/></symbol>
+</defs></svg>
+<header><div class="in"><a class="brand" href="/"><svg aria-hidden="true"><use href="#logo"/></svg>Bar's Weather Station</a><nav id="nav" aria-label="Main"></nav><button id="sig"></button></div></header>
+<div class="note" id="test" role="status"><div class="in"><span>Test mode is on: uploads and rain counting are paused. <span id="left"></span> left.</span><button class="adm" id="testEnd">End test mode</button></div></div>
+<div class="note" id="mode"><div class="in"><span><svg class="i" aria-hidden="true"><use href="#lock"/></svg> Admin mode</span><small id="ends"></small><button class="alt" id="logout">Log out</button></div></div>
+<div class="note" id="lost" role="status"><div class="in">The station is busy or offline. Showing the last values and trying again.</div></div>
+<main>
+<section id="p-dashboard">
+<div class="sky"><svg class="land" viewBox="0 0 1200 150" preserveAspectRatio="none" aria-hidden="true"><path d="M0 70C180 10 330 60 520 62S860 0 1200 52V150H0Z" fill="#3f9aa6" opacity=".55"/><path d="M0 110C220 60 420 120 640 96S1010 60 1200 100V150H0Z" fill="#0f6478"/><path d="M0 138C300 104 560 146 800 126S1100 116 1200 130V150H0Z" fill="#0a3c4e"/></svg>
+<div class="in"><div><h1 id="say">Loading…</h1><p class="temp" id="temp">–</p><p id="when"></p></div>
+<svg id="compass" viewBox="0 0 400 400" role="img" aria-labelledby="say"></svg></div></div>
+<div class="in"><div class="now" id="now"></div></div>
+<div class="rain"><div class="in"><h2>Rain</h2><div class="pairs" id="pairs"></div></div></div>
+<div class="in day"><h2>The last 24 hours</h2><p class="dim" id="hn"></p><div class="charts" id="charts"></div>
+<details class="units" id="numbers" hidden><summary>Show the numbers</summary><div class="scroll"><table id="nt"></table></div></details></div>
+<div class="in"><details class="units"><summary><svg class="i"><use href="#ruler"/></svg>Change units</summary><div class="four" id="units"></div><p class="dim" style="margin-top:10px">Your choice is kept in this browser only.</p></details></div>
+</section>
+
+<section id="p-sensors"><div class="in"><div class="head"><h1 id="sh">Sensors</h1><p class="pub">Live readings and the state of each sensor.</p><p class="adm">Check each sensor and correct its readings. Every change is shown first and saved only after you confirm.</p></div>
+<div class="row pub" style="padding-bottom:28px"><a class="btn" href="/debug"><svg class="i"><use href="#lock"/></svg>Calibrate sensors</a></div>
+<div class="row adm" style="padding-bottom:28px"><button id="testStart">Start test mode</button><button class="alt" data-do="check">Check sensors again</button><a class="btn alt" href="/devices">Connected devices</a></div>
+<div class="cols"><div>
+<article class="sens"><h2><svg class="i"><use href="#wind"/></svg>Wind speed<span class="st" id="s-wind"></span></h2><div class="live"><svg class="pic" id="g-wind" viewBox="0 0 120 120" aria-hidden="true"></svg><div><p class="big" id="v-wind"></p></div></div>
+<div class="adm"><small id="wr"></small>
+<ol><li><p><b>Choose the sensor's output range</b></p><div class="row"><label class="f" for="preset"><span>Output type</span><select id="preset"><option value="0,5">0–5 V</option><option value="1,5">1–5 V</option><option value="">Custom</option></select></label><label class="f" for="vmin"><span>Calm air</span><span class="u" style="--p:32px"><input id="vmin" inputmode="decimal"><em>V</em></span></label><label class="f" for="vmax"><span>Full scale</span><span class="u" style="--p:32px"><input id="vmax" inputmode="decimal"><em>V</em></span></label><label class="f" for="smax"><span>Top speed</span><span class="u" style="--p:48px"><input id="smax" inputmode="decimal"><em>m/s</em></span></label><button id="range">Change range</button></div><small>A new range replaces a measured zero point.</small></li>
+<li><p><b>Set the zero point.</b> Hold the cups still for 10 seconds.</p><div class="row" style="align-items:center"><button class="alt tm" id="zero">Measure calm air</button><small id="zs"></small><small class="need">Needs test mode</small></div></li></ol></div><small>Analogue sensor on ADS1115, input A1</small></article>
+<article class="sens"><h2><svg class="i"><use href="#dir"/></svg>Wind direction<span class="st" id="s-dir"></span></h2><div class="live"><svg class="pic" id="g-dir" viewBox="0 0 120 120" aria-hidden="true"></svg><div><p class="big" id="v-dir"></p></div></div>
+<div class="adm"><small id="dr"></small><ol><li><p><b>Hold the vane in a known direction</b>, then choose it.</p><div class="row"><label class="f" for="known"><span>It points to</span><select id="known"></select></label><button class="alt tm" data-cal="direction" data-from="known">Calibrate</button></div><small>Exact to 45°. <span class="need">Needs test mode.</span></small></li></ol></div><small>Analogue sensor on ADS1115, input A0</small></article>
+</div><div>
+<article class="sens"><h2><svg class="i"><use href="#thermo"/></svg>Temperature & humidity<span class="st" id="s-clim"></span></h2><div class="live"><svg class="pic" id="g-temp" viewBox="0 0 120 120" aria-hidden="true"></svg><svg class="pic" id="g-hum" viewBox="0 0 120 120" aria-hidden="true"></svg><div><p class="big" id="v-clim"></p></div></div>
+<div class="adm"><small id="cr"></small><div class="row" style="margin-top:14px"><label class="f" for="kt"><span>True temperature</span><span class="u" style="--p:36px"><input id="kt" inputmode="decimal"><em>°C</em></span></label><button class="alt" data-cal="temperature" data-from="kt">Calibrate</button></div><div class="row" style="margin:14px 0 4px"><label class="f" for="kh"><span>True humidity</span><span class="u" style="--p:32px"><input id="kh" inputmode="decimal"><em>%</em></span></label><button class="alt" data-cal="humidity" data-from="kh">Calibrate</button></div><p class="dim" style="margin-bottom:12px">From a trusted instrument beside the station.</p></div><small>SHT31 sensor</small></article>
+<article class="sens"><h2><svg class="i"><use href="#press"/></svg>Pressure<span class="st" id="s-press"></span></h2><div class="live"><svg class="pic" id="g-press" viewBox="0 0 120 120" aria-hidden="true"></svg><div><p class="big" id="v-press"></p><small id="trend"></small></div></div>
+<div class="adm"><small id="pr"></small><div class="row" style="margin:14px 0"><label class="f" for="kp"><span>True pressure at sea level</span><span class="u" style="--p:48px"><input id="kp" inputmode="decimal"><em>hPa</em></span></label><button class="alt" data-cal="pressure" data-from="kp">Calibrate</button></div></div><small>BME280 sensor</small></article>
+<article class="sens"><h2><svg class="i"><use href="#drop"/></svg>Rain gauge<span class="st" id="s-rain"></span></h2><div class="live"><svg class="pic" id="g-rain" viewBox="0 0 120 120" aria-hidden="true"></svg><div><p class="big" id="v-rain"></p></div></div>
+<div class="adm"><small id="rr"></small><div class="row" style="margin:14px 0"><button id="rt">Test rain gauge</button><button class="alt" id="rz">Reset rain…</button></div>
+<div id="rp" hidden><label class="f" for="how"><span>Test by</span><select id="how"><option value="tips">Tipping the bucket by hand</option><option value="water">Pouring measured water</option></select></label>
+<div class="row" style="margin:14px 0"><label class="f" for="nt0" id="w-tips"><span>Tips you make</span><input id="nt0" inputmode="numeric" value="10"></label><label class="f" for="ml" id="w-ml" hidden><span>Water poured</span><span class="u" style="--p:36px"><input id="ml" inputmode="decimal"><em>ml</em></span></label><label class="f" for="cm" id="w-cm" hidden><span>Funnel opening</span><span class="u" style="--p:46px"><input id="cm" inputmode="decimal"><em>cm²</em></span></label></div>
+<p id="rh"></p><div class="row" style="margin:14px 0"><button id="rgo">Start counting</button><button class="alt" id="rx">Cancel</button></div></div>
+<div id="ro" role="status"></div>
+<button class="alt" data-do="rain_restart" style="margin-bottom:14px">Restart rain gauge</button><br></div><small>Tipping-bucket sensor</small></article>
+</div></div></div></section>
+
+<section id="p-settings"><div class="in"><div class="head"><h1>Settings</h1><p>Passwords and keys are never shown. Leave them blank to keep the current ones.</p></div><form id="form" novalidate><p id="fl">Loading…</p></form></div>
+<div class="save"><div class="in"><p id="dirty" class="dim">No changes</p><button class="alt" id="undo" disabled>Undo</button><button id="save" disabled>Save and restart</button></div></div></section>
+
+<section id="p-devices"><div class="in"><div class="head"><h1>Connected devices</h1><p>Lists everything that answers on the sensor cable (I2C). Measuring goes on during a scan. After you connect a new sensor, scan again to see it here.</p></div>
+<div class="row" style="padding-bottom:20px"><button id="scan">Scan now</button><a class="btn alt" href="/debug">Back to sensors</a></div>
+<progress id="sp" max="100" hidden aria-label="Scan progress"></progress><div id="devs"></div></div></section>
+
+<section id="p-login"><div class="in"><div class="head"><h1>Log in</h1><p>Settings, calibration and updates are for the admin. Use the web user and password chosen during setup.</p></div><div id="lh"><form id="lf"><label class="f" for="lu"><span>User</span><input id="lu" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label class="f" for="lp"><span>Password</span><input id="lp" name="password" type="password" autocomplete="current-password" required></label><p class="e" id="le" role="alert"></p><button>Log in</button></form></div></div></section>
+
+<section id="p-system"><div class="in"><div class="head"><h1>System</h1></div>
+<div class="ver"><svg aria-hidden="true"><use href="#logo"/></svg><div><b id="ver">Version</b><span id="build"></span></div><a class="btn" href="/update"><svg class="i"><use href="#up"/></svg>Update firmware</a></div>
+<div class="cols"><div><h2>Station</h2><div class="sigbox" id="sb"></div><dl id="sys"></dl></div><div><h2>Uploads to ThingSpeak</h2><dl id="ups"></dl></div></div>
+<h2 style="margin:36px 0 4px">Recent uploads</h2><p class="dim">The last 20 attempts. They are kept over restarts, but not over a power cut.</p><table><thead><tr><th>Time<th>What<th>Took<th>Result</thead><tbody id="log"></tbody></table></div></section>
+</main>
+<footer><div class="in"><small>Bar's Weather Station<span id="fv"></span></small><small id="foot"></small></div></footer>
+<dialog id="dlg" aria-labelledby="dt"><h2 id="dt"></h2><p id="dp"></p><div class="row"><button class="alt" id="no">Cancel</button><button id="yes">Save</button></div></dialog>
+<dialog id="rd" aria-labelledby="rdt"><h2 id="rdt">Reset rain</h2><div class="pick"><label><input type="radio" name="rw" value="today" checked><span><b>Today's rain</b><small>For water that was not rain. It is also taken off this week, month and year.</small></span></label><label><input type="radio" name="rw" value="all"><span><b>All rain data</b><small>For a new gauge or a new location. Rain that waits for its upload is deleted too.</small></span></label></div>
+<p id="rl"></p><label class="f" id="w-rc" for="rc" hidden style="margin-top:14px"><span>Type RESET to confirm</span><input id="rc" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><p class="dim">This cannot be undone. Values already on ThingSpeak stay there.</p><div class="row"><button class="alt" id="rn">Cancel</button><button id="ry">Reset</button></div></dialog>
+<dialog id="again" aria-labelledby="at"><h2 id="at">Admin mode has ended</h2><p id="ar">Log in again to go on. What you typed on this page is still here.</p><p><a href="/">Go to the dashboard</a></p></dialog>
+<div id="toast" role="status"></div>
+<script>{
+'use strict';
+const $=i=>document.getElementById(i);
+const all=(q,f)=>document.querySelectorAll(q).forEach(f);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const icon=n=>`<svg class="i" aria-hidden="true"><use href="#${n}"/></svg>`;
+
+// ---- Which page ----
+// The station sends this one file for every address. It checks the login itself: an admin
+// address and its data are refused without it, whatever this script does.
+const path=location.pathname;
+const page={'/sensors':'sensors','/debug':'sensors','/config':'settings','/system':'system','/devices':'devices','/login':'login'}[path]||'dashboard';
+const admin=path==='/debug'; // calibration controls on the sensors page
+const needsLogin=admin||['settings','system','devices'].includes(page);
+$('nav').innerHTML=[['/','dashboard','Dashboard','home'],['/sensors','sensors','Sensors','gauge'],['/config','settings','Settings','cog',1],['/system','system','System','chip',1]]
+  .map(([h,p,t,i,l])=>`<a href="${h}"${p===(page==='devices'?'sensors':page)?' aria-current="page"':''}>${icon(i)}${t}${l?'<svg class="i lock" role="img" aria-label="(admin login)"><use href="#lock"/></svg>':''}</a>`).join('');
+$('p-'+page).classList.add('on');
+all(admin?'.pub':'.adm',e=>e.remove());
+if(admin)$('sh').textContent='Sensors & calibration';
+
+// ---- Messages ----
+let toastTimer;
+function toast(text){
+  $('toast').textContent=text;$('toast').classList.add('on');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),Math.max(4000,text.length*70));
+}
+function ask(title,text,yes='Save'){
+  $('dt').textContent=title;$('dp').textContent=text;$('yes').textContent=yes;
+  const d=$('dlg');d.returnValue='';d.showModal();
+  return new Promise(r=>d.addEventListener('close',()=>r(d.returnValue==='yes'),{once:true}));
+}
+$('no').onclick=()=>$('dlg').close('');$('yes').onclick=()=>$('dlg').close('yes');
+
+// ---- WiFi signal of the station ----
+const levels=['not known','weak','fair','good','excellent'];
+// A dot and three arcs, filled up to the level. Crossed out when nothing is received.
+const wave=n=>`<svg class="wave${n===1?' weak':''}${n?'':' none'}" viewBox="0 0 24 24" aria-hidden="true">${['M12 19h.01','M8.500 15.300a5 5 0 0 1 7 0','M5.300 11.800a9.500 9.500 0 0 1 13.400 0','M2.200 8.300a14 14 0 0 1 19.600 0'].map((d,i)=>`<path d="${d}"${i<n?'':' class="off"'}/>`).join('')}<path class="cut" d="M4 21 20 4"/></svg>`;
+let level=0,lost=false;
+function drawSignal(){
+  const n=lost?0:level,text=lost?'The station does not answer':`WiFi signal of the station: ${levels[n]}`;
+  if($('sig').title===text)return;
+  $('sig').innerHTML=wave(n);$('sig').title=text;$('sig').setAttribute('aria-label',text);
+}
+$('sig').onclick=()=>toast($('sig').title);
+function setLost(on){lost=on;$('lost').classList.toggle('on',on);drawSignal()}
+
+// ---- Talking to the station ----
+let token='',over=false,restarting=false;
+async function call(url,data){
+  const r=await fetch(url,{...(data&&{method:'POST',body:new URLSearchParams({token,...data})}),signal:AbortSignal.timeout?AbortSignal.timeout(20000):undefined});
+  if(r.status===401){sessionEnded();throw new Error('login')}
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  return r.json();
+}
+async function post(url,data){
+  try{return await call(url,data)}
+  catch(e){if(e.message!=='login')toast('No answer from the station. Please try again.')}
+}
+// Repeats after each answer, so a slow station never gets a pile of requests.
+function repeat(job,ms){
+  const run=async()=>{
+    if(!document.hidden&&!over)try{await job();setLost(false)}catch(e){setLost(e.message!=='login')}
+    setTimeout(run,ms);
+  };
+  run();
+}
+
+// ---- Admin mode: the station ends it after 15 minutes without activity ----
+// Pages that refresh by themselves do not count. Clicks, typing and scrolling do, so the
+// station is told about them, at most every 20 seconds.
+let endsAt=0,toldAt=0,askedAt=0;
+async function session(active){
+  const now=Date.now();
+  if(active)toldAt=now;else askedAt=now;
+  try{endsAt=Date.now()+(await call('/api/session',active?{}:undefined)).left*1000}catch{}
+}
+function sessionEnded(){
+  if(over||restarting||!needsLogin)return;
+  over=true;
+  if($('dlg').open)$('dlg').close('');
+  if($('rd').open)$('rd').close();
+  $('ar').after($('lf'));$('le').textContent='';$('again').showModal();
+}
+function startSession(){
+  $('mode').classList.add('on');
+  $('again').oncancel=e=>e.preventDefault();
+  $('logout').onclick=async()=>{const r=await post('/logout',{});if(r)location.href='/'};
+  const active=()=>{if(!over&&!restarting&&Date.now()-toldAt>20000)session(true)};
+  for(const e of['pointerdown','keydown','wheel','touchmove'])addEventListener(e,active,{passive:true});
+  setInterval(()=>{
+    const left=Math.ceil((endsAt-Date.now())/1000);
+    $('ends').textContent=endsAt&&left<=60?`Ends in ${Math.max(0,left)} seconds. Press anything to stay.`:'Ends after 15 minutes without activity';
+    // Another tab may have kept it alive, so ask the station before believing the clock here.
+    if(endsAt&&left<=60&&!over&&!restarting&&Date.now()-askedAt>(left<=0?2000:15000))session(false);
+  },1000);
+  session(true);
+}
+$('lf').onsubmit=async e=>{
+  e.preventDefault();$('le').textContent='';
+  let r;
+  try{r=await call('/login',{user:$('lu').value,password:$('lp').value})}catch{r={message:'No answer from the station. Please try again.'}}
+  $('lp').value='';
+  if(!r.ok){$('le').textContent=r.message;return $('lp').focus()}
+  if(page==='devices'||page==='settings'&&!fields.length)return location.reload(); // nothing typed to keep
+  if(page!=='login'){over=false;$('again').close();return session(true)}
+  const next=new URLSearchParams(location.search).get('next');
+  location.replace(['/debug','/config','/devices','/update'].includes(next)?next:'/system');
+};
+
+// ---- Units: everything arrives in metric ----
+const units={
+  temp:['Temperature',[['°C',v=>v,1],['°F',v=>v*1.8+32,1]]],
+  wind:['Wind',[['km/h',v=>v,1],['m/s',v=>v/3.6,1],['mph',v=>v/1.609344,1],['knots',v=>v/1.852,1]]],
+  press:['Pressure',[['hPa',v=>v,1],['mmHg',v=>v*.750062,1],['inHg',v=>v*.02953,2]]],
+  rain:['Rain',[['mm',v=>v,1],['in',v=>v/25.4,2]]]};
+let mine={};
+try{mine=JSON.parse(localStorage.getItem('units'))||{}}catch{}
+let S=null;
+const unit=k=>{
+  const list=units[k][1];
+  if(admin)return list[0]; // calibration is always metric
+  return list[mine[k]]||list[S?S.units[Object.keys(units).indexOf(k)]:0]||list[0];
+};
+const show=(k,v)=>v===null?null:unit(k)[1](v).toFixed(unit(k)[2]);
+const big=(v,u)=>v===null?'<span>No reading</span>':`${v} <span>${u}</span>`;
+function drawUnits(){
+  $('units').innerHTML=Object.entries(units).map(([k,[n,list]])=>`<label class="f" for="u-${k}"><span>${n}</span><select id="u-${k}">${list.map((u,i)=>`<option value="${i}"${u===unit(k)?' selected':''}>${u[0]}</option>`).join('')}</select></label>`).join('');
+  for(const k in units)$('u-'+k).onchange=e=>{
+    mine[k]=+e.target.value;
+    try{localStorage.setItem('units',JSON.stringify(mine))}catch{}
+    drawDashboard();drawHistory();
+  };
+}
+
+// ---- Dashboard ----
+const names=['north','northeast','east','southeast','south','southwest','west','northwest'];
+const dirName=d=>names[Math.round(d/45)%8];
+const forces=[[2,'Calm'],[6,'Light air'],[12,'Light breeze'],[20,'Gentle breeze'],[29,'Moderate breeze'],[39,'Fresh breeze'],[50,'Strong breeze'],[62,'Near gale'],[75,'Gale'],[89,'Strong gale'],[1e9,'Storm']];
+function windText(w,d){
+  if(w===null)return 'No wind reading';
+  const force=forces.find(f=>w<f[0])[1];
+  return force==='Calm'||d===null?force:`${force} from the ${dirName(d)}`;
+}
+function drawCompass(){
+  let ticks='';
+  for(let a=0;a<360;a+=7.5)ticks+=`<path d="M200 ${a%45?34:28}V44" transform="rotate(${a} 200 200)" stroke="#fff" stroke-width="${a%45?1.5:3.5}" opacity="${a%45?.55:1}"/>`;
+  const letters=[['N',200,76],['E',333,208],['S',200,340],['W',67,208]].map(([t,x,y])=>`<text x="${x}" y="${y}" text-anchor="middle" fill="#fff" font-size="24" font-weight="700">${t}</text>`).join('');
+  $('compass').innerHTML=`<circle cx="200" cy="200" r="178" fill="#083a4c" opacity=".55"/><circle cx="200" cy="200" r="178" fill="none" stroke="#fff" stroke-width="2.5"/>${ticks}${letters}<g id="vane"><path d="M200 50 226 108H208V292L226 318V350L200 332 174 350V318L192 292V108H174Z" fill="#ff7048"/><path d="M200 50 226 108H208V292L226 318V350L200 332Z" fill="#d94e28"/></g><circle cx="200" cy="200" r="72" fill="#fff"/><text id="cs" x="200" y="210" text-anchor="middle" fill="#10242c" font-size="50" font-weight="700"></text><text id="cu" x="200" y="238" text-anchor="middle" fill="#4d636c" font-size="20" font-weight="600"></text>`;
+}
+let turned=0;
+function drawDashboard(){
+  const s=S,cell=(n,v,u,note,ok=true)=>`<div><span>${n}</span>${v===null?`<b class="fault">${ok?'No reading yet':'Sensor not responding'}</b>`:`<b>${v} <span>${u}</span></b>`}<small>${note}</small></div>`;
+  $('say').textContent=windText(s.speed,s.dir);
+  $('temp').innerHTML=s.t===null?'–':`${show('temp',s.t)}<sup>${unit('temp')[0]}</sup>`;
+  const m=s.time.match(/^(\d+)-(\d+)-(\d+) (\d+:\d+)/);
+  $('when').textContent=(s.t===null?(s.sht?'No temperature reading yet. ':'The temperature sensor is not responding. '):s.heat-s.t>=.5?`Feels like ${show('temp',s.heat)} ${unit('temp')[0]}. `:'')+
+    (m?`${new Date(m[1],m[2]-1,m[3]).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}, ${m[4]}`:'The clock is not set yet.');
+  $('vane').style.display=s.dir===null?'none':'';
+  if(s.dir!==null){turned+=((s.dir-turned)%360+540)%360-180;$('vane').style.transform=`rotate(${turned}deg)`}
+  $('cs').textContent=s.speed===null?'–':show('wind',s.speed);$('cu').textContent=unit('wind')[0];
+  const mm=unit('rain')[0];
+  $('now').innerHTML=cell('Humidity',s.h===null?null:s.h.toFixed(0),'%','Relative humidity',s.sht)+cell('Pressure',show('press',s.p),unit('press')[0],'At sea level',s.bme)+
+    cell('Air dryness',s.vpd===null?null:s.vpd.toFixed(2),'kPa','Vapour pressure deficit',s.sht)+
+    cell('Rain in the last hour',show('rain',s.rHour),mm,s.r24===null?'Waiting for the clock':`${show('rain',s.r24)} ${mm} in 24 hours`,s.rain||!s.rainTime);
+  const row=(n,v,max,hi)=>`<div class="bar${hi}"><span>${n}</span><i style="width:${v/max*100}%"></i><span>${show('rain',v)} ${mm}</span></div>`;
+  $('pairs').innerHTML=s.rainTime?[['Today',s.rDay,'Yesterday',s.rDay1],['This week',s.rWeek,'Last week',s.rWeek1],['This month',s.rMonth,'Last month',s.rMonth1],['This year',s.rYear,'Last year',s.rYear1]]
+    .map(([a,x,b,y])=>{const max=Math.max(x,y,.1);return`<div>${row(a,x,max,' hi')}${row(b,y,max,'')}</div>`}).join(''):'<p>The totals appear when the station knows the time.</p>';
+}
+
+// ---- The last 24 hours ----
+let H=null,offset=0; // points, and the station's time zone in seconds
+const clock=t=>new Date((t+offset)*1000).toISOString().slice(11,16);
+async function loadHistory(){
+  const d=await call('/api/v1/history');
+  H=d.points.map(p=>Object.fromEntries(d.fields.map((f,i)=>[f,p[i]])));
+  // A point covers 10 minutes: show it at their end.
+  for(const p of H)p.t=p.time_unix+d.step_s;
+}
+function readOffset(s){
+  const m=s.time.match(/^(\d+)-(\d+)-(\d+) (\d+):(\d+)/);
+  if(m&&s.epoch)offset=Math.round((Date.UTC(m[1],m[2]-1,m[3],m[4],m[5])/1000-s.epoch)/900)*900;
+}
+// Round steps for the axis: 1, 2 or 5 times a power of ten
+function axis(lo,hi,least,floor=-Infinity,ceil=Infinity){
+  if(hi-lo<least){const m=(hi+lo)/2;lo=m-least/2;hi=m+least/2}
+  if(lo<floor){hi=Math.max(hi,floor+least);lo=floor}
+  const raw=(hi-lo)/3,p=10**Math.floor(Math.log10(raw)),step=[1,2,5,10].find(k=>k*p>=raw*.999)*p;
+  const a=Math.floor(lo/step+1e-6)*step,list=[];
+  for(let i=0;i<9;i++){const v=a+i*step;list.push(v);if(v>=hi-step*1e-6)break}
+  return{list:list.filter(v=>v<=ceil+step*1e-6),digits:Math.max(0,-Math.floor(Math.log10(step)+1e-6))};
+}
+const charts=[
+  {id:'temp',name:'Temperature',unit:'temp',least:4,live:'t',lines:[['temperature_c','Temperature','c1']]},
+  {id:'hum',name:'Humidity',unit:'%',least:10,floor:0,ceil:100,live:'h',lines:[['humidity_percent','Humidity','c1']]},
+  {id:'press',name:'Pressure',unit:'press',least:4,live:'p',lines:[['pressure_hpa','Pressure','c1']]},
+  {id:'wind',name:'Wind',unit:'wind',least:8,floor:0,zero:true,lines:[['wind_gust_kmh','Gusts','c2'],['wind_speed_kmh','Average','c1']]},
+  {id:'rain',name:'Rain per hour',unit:'rain',least:1,floor:0,zero:true,bars:true,lines:[['rain_mm','Rain','c1']]}];
+const unitOf=c=>c.unit==='%'?['%',v=>v,0]:unit(c.unit);
+function hours(now){ // rain by clock hour, null = nothing measured
+  const list=[],end=Math.floor((now+offset)/3600)*3600-offset;
+  for(let t=end-23*3600;t<=end;t+=3600){
+    const v=H.filter(p=>p.time_unix>=t&&p.time_unix<t+3600&&p.rain_mm!==null).map(p=>p.rain_mm);
+    list.push({t,rain_mm:v.length?v.reduce((a,b)=>a+b):null});
+  }
+  return list;
+}
+function today(c,now){
+  const midnight=Math.floor((now+offset)/86400)*86400-offset,key=c.lines[0][0],[u,f,n]=unitOf(c);
+  const list=H.filter(p=>p.t>midnight&&p[key]!==null).map(p=>[p[key],clock(p.t)]);
+  if(c.live&&S[c.live]!==null)list.push([S[c.live],'now']);
+  if(c.bars)return S.rDay===null?'':`Today ${show('rain',S.rDay)} ${u}`;
+  if(!list.length)return'';
+  const at=x=>x[1]==='now'?'now':'at '+x[1],lo=list.reduce((a,b)=>b[0]<a[0]?b:a),hi=list.reduce((a,b)=>b[0]>a[0]?b:a);
+  return c.id==='wind'?`Strongest gust today ${f(hi[0]).toFixed(n)} ${u} ${at(hi)}`:`Today: lowest ${f(lo[0]).toFixed(n)} ${u} ${at(lo)}, highest ${f(hi[0]).toFixed(n)} ${u} ${at(hi)}`;
+}
+function drawChart(c,now){
+  const box=$('c-'+c.id),W=Math.max(260,box.clientWidth),T=8,B=150,L=46,R=W-8,[u,f,n]=unitOf(c),from=now-86400;
+  const pts=c.bars?hours(now):H.filter(p=>p.t>=from&&p.t<=now+600);
+  const vals=pts.flatMap(p=>c.lines.map(([k])=>p[k])).filter(v=>v!==null).map(f);
+  $('n-'+c.id).textContent=today(c,now);
+  if(!vals.length){box.innerHTML='<p class="dim">No readings in the last 24 hours.</p>';box.onpointermove=box.onpointerdown=box.onkeydown=null;return}
+  const ax=axis(c.zero?0:Math.min(...vals),Math.max(...vals),c.least*Math.abs(f(1)-f(0)),c.floor,c.ceil),lo=ax.list[0],hi=ax.list.at(-1);
+  const y=v=>B-(v-lo)/(hi-lo)*(B-T);
+  const first=c.bars?pts[0].t:from,width=(R-L)/24,x=t=>L+(t-first)/86400*(R-L);
+  let g=ax.list.map(v=>`<path class="grid" d="M${L} ${y(v).toFixed(1)}H${R}"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${v.toFixed(ax.digits)}</text>`).join('');
+  for(let t=Math.ceil((first+offset)/21600)*21600-offset;t<=first+86400;t+=21600)if(x(t)<R-14)g+=`<text x="${Math.max(L+12,x(t))}" y="${B+19}" text-anchor="middle">${clock(t)}</text>`;
+  if(c.bars)g+=pts.map(p=>{
+    if(!p.rain_mm)return'';
+    const h=Math.max(2,B-y(f(p.rain_mm))),r=Math.min(4,h,width/2-1),w=Math.min(24,width-2),a=x(p.t)+(width-w)/2;
+    return`<path fill="var(--c1)" d="M${a} ${B}v${r-h}q0 ${-r} ${r} ${-r}h${w-2*r}q${r} 0 ${r} ${r}V${B}Z"/>`}).join('');
+  else for(const[k,,colour]of c.lines){
+    let d='',pen=false;
+    for(const p of pts){if(p[k]===null){pen=false;continue}d+=`${pen?'L':'M'}${x(p.t).toFixed(1)} ${y(f(p[k])).toFixed(1)}${pen?'':'h0'}`;pen=true}
+    g+=`<path d="${d}" fill="none" stroke="var(--${colour})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  }
+  box.innerHTML=`<svg viewBox="0 0 ${W} 176" height="176" role="img" aria-label="${c.name}, last 24 hours. ${$('n-'+c.id).textContent}">${g}<path class="cross" d="" stroke="var(--ink)" stroke-width="1"/></svg><div class="tip"></div>`;
+  const tip=box.querySelector('.tip'),cross=box.querySelector('.cross');
+  let at=pts.length-1;
+  const point=i=>{
+    at=Math.max(0,Math.min(pts.length-1,i));
+    const p=pts[at],px=x(p.t)+(c.bars?width/2:0);
+    tip.innerHTML=(c.bars?`${clock(p.t)}–${clock(p.t+3600)}`:clock(p.t))+c.lines.map(([k,name])=>`<br>${c.lines.length>1?name+' ':''}<b>${p[k]===null?'No reading':f(p[k]).toFixed(n)+' '+u}</b>`).join('');
+    cross.setAttribute('d',`M${px} ${T}V${B}`);tip.style.visibility='visible';
+    tip.style.left=Math.max(0,Math.min(W-tip.offsetWidth,px<W/2?px+10:px-tip.offsetWidth-10))+'px';
+  };
+  const hide=()=>{tip.style.visibility='hidden';cross.setAttribute('d','')};
+  box.onpointermove=box.onpointerdown=e=>{
+    const px=(e.clientX-box.getBoundingClientRect().left)*W/box.clientWidth-(c.bars?width/2:0);
+    point(pts.reduce((b,p,i)=>Math.abs(x(p.t)-px)<Math.abs(x(pts[b].t)-px)?i:b,0));
+  };
+  box.onpointerleave=e=>{if(e.pointerType==='mouse')hide()};
+  box.onblur=hide;box.onfocus=()=>{if(box.matches(':focus-visible'))point(at)};
+  box.onkeydown=e=>{const s={ArrowLeft:-1,ArrowRight:1}[e.key];if(s){e.preventDefault();point(at+s)}};
+}
+function drawRose(now){
+  const list=H.filter(p=>p.t>=now-86400&&p.wind_speed_kmh!==null),box=$('c-rose');
+  if(!list.length){box.innerHTML='<p class="dim">No readings in the last 24 hours.</p>';return}
+  const sum=names.map(()=>[0,0]);let calm=0,lost=0;
+  for(const p of list){
+    if(p.wind_speed_kmh<2){calm++;continue}
+    if(p.wind_direction_deg===null){lost++;continue}
+    const s=sum[Math.round(p.wind_direction_deg/45)%8];s[0]++;s[1]+=p.wind_speed_kmh;
+  }
+  const total=list.length-lost||1,pct=n=>Math.round(n/total*100),max=Math.max(...sum.map(s=>s[0]));
+  const ring=[.2,.4,.6,.8,1].find(r=>r*total>=max)||1,C=130,R=100;
+  const petal=(n,i)=>{
+    if(!n)return'';
+    const r=Math.max(6,n/total/ring*R),xy=a=>{a=(a-90)*Math.PI/180;return`${(C+r*Math.cos(a)).toFixed(1)} ${(C+r*Math.sin(a)).toFixed(1)}`};
+    return`<path data-i="${i}" d="M${C} ${C}L${xy(i*45-20)}A${r} ${r} 0 0 1 ${xy(i*45+20)}Z"/>`;
+  };
+  const main=sum.reduce((b,s,i)=>s[0]>sum[b][0]?i:b,0),[u,f,n]=unit('wind');
+  const say=max?`Mostly from the ${names[main]}, ${pct(max)}% of the time. Calm ${pct(calm)}%.`:'It was calm all the time.';
+  box.innerHTML=`<svg viewBox="0 0 260 260" role="img" aria-label="Wind directions. ${say}">${[R/2,R].map(r=>`<circle cx="${C}" cy="${C}" r="${r}" fill="none" class="grid"/>`).join('')}${sum.map((s,i)=>petal(s[0],i)).join('')}
+    <text x="${C+4}" y="${C-R+14}">${Math.round(ring*100)}%</text>${[['N',C,20],['E',248,C+4],['S',C,250],['W',12,C+4]].map(([t,x,y])=>`<text x="${x}" y="${y}" text-anchor="middle" style="font-weight:700;font-size:15px">${t}</text>`).join('')}</svg><p class="dim" style="text-align:center">${say}</p>`;
+  const text=box.querySelector('p');
+  box.querySelectorAll('path').forEach(e=>{
+    const[k,v]=sum[e.dataset.i],name=names[e.dataset.i];
+    e.onpointerenter=e.onpointerdown=()=>text.textContent=`From the ${name} ${pct(k)}% of the time, ${f(v/k).toFixed(n)} ${u} on average`;
+    e.onpointerleave=q=>{if(q.pointerType==='mouse')text.textContent=say};
+  });
+}
+function drawNumbers(now){
+  const cols=[['Temperature','temperature_c','temp'],['Humidity','humidity_percent'],['Pressure','pressure_hpa','press'],['Wind','wind_speed_kmh','wind'],['Gusts','wind_gust_kmh','wind'],['Rain in the hour','rain_mm','rain']];
+  const rain=hours(now),cell=(v,k)=>v===null||v===undefined?'–':k?`${show(k,v)} ${unit(k)[0]}`:v.toFixed(0)+' %';
+  $('nt').innerHTML=`<thead><tr><th>Time${cols.map(c=>'<th>'+c[0]).join('')}</thead><tbody>${rain.slice().reverse().map(r=>{
+    const p=H.filter(p=>p.t>r.t&&p.t<=r.t+3600).at(-1)||{};
+    return`<tr><td>${clock(Math.min(p.t||r.t+3600,r.t+3600))}</td>${cols.map(([,k,q])=>`<td>${cell(k==='rain_mm'?r.rain_mm:p[k],q)}</td>`).join('')}</tr>`}).join('')}</tbody>`;
+}
+function drawHistory(){
+  if(!H||!S)return;
+  const now=S.epoch,ready=now>0&&H.length>0;
+  $('hn').textContent=!now?'The charts appear when the station knows the time.':!H.length?'The first point appears within 20 minutes after a start.':H[0].t>now-85000?'One point every 10 minutes. The charts are still filling.':'One point every 10 minutes. Touch a chart to read a value.';
+  $('charts').hidden=$('numbers').hidden=!ready;
+  if(!ready)return;
+  if(!$('c-temp'))$('charts').innerHTML=charts.map(c=>`<div><h3>${c.name}${c.lines.length>1?c.lines.map(([,n,k])=>`<small><i style="background:var(--${k})"></i>${n}</small>`).join(''):''}</h3><small id="n-${c.id}"></small><div class="plot" id="c-${c.id}" tabindex="0"></div></div>`).join('')+'<div class="rose"><h3>Where the wind came from</h3><div id="c-rose"></div></div>';
+  for(const c of charts)drawChart(c,now);
+  drawRose(now);drawNumbers(now);
+}
+
+// ---- Sensor pictures ----
+const still=matchMedia('(prefers-reduced-motion:reduce)');
+const dead='<path class="x dead" d="M44 44 76 76M76 44 44 76"/>';
+const angles={};
+function turn(id,deg){ // the short way round
+  const old=angles[id]||0;angles[id]=old+((deg-old)%360+540)%360-180;
+  $(id).style.transform=`rotate(${angles[id]}deg)`;
+}
+const dial=Array.from({length:11},(_,i)=>`<path d="M60 ${i%5?17:14}V22" transform="rotate(${i*27-135} 60 60)" stroke="var(--dim)" stroke-width="2"/>`).join('');
+function drawPictures(){
+  $('g-wind').innerHTML=`<circle class="glass" cx="60" cy="60" r="56"/><g class="val" id="cups" style="transform-origin:60px 60px">${[0,120,240].map(a=>`<g transform="rotate(${a} 60 60)"><path d="M60 60V24" stroke="var(--dim)" stroke-width="4"/><path class="body" d="M60 10a14 14 0 0 1 0 28Z"/></g>`).join('')}<circle cx="60" cy="60" r="8" fill="var(--dim)"/></g>${dead}`;
+  $('g-dir').innerHTML=`<circle class="glass" cx="60" cy="60" r="56"/><text x="60" y="17">N</text><text x="108" y="64">E</text><text x="60" y="112">S</text><text x="12" y="64">W</text><g class="val move" id="arrow"><path class="hand" d="M60 21 72 46H64V84L72 98 60 91 48 98 56 84V46H48Z"/></g>${dead}`;
+  $('g-temp').innerHTML=`<path class="line" style="stroke-width:20" d="M60 18V92"/><circle cx="60" cy="96" r="17" fill="var(--line)"/><g class="val"><path id="mercury" style="stroke:var(--c2);stroke-width:10;fill:none;stroke-linecap:round" d="M60 96V90"/><circle class="hand" cx="60" cy="96" r="12"/></g>${[0,1,2,3].map(i=>`<path d="M76 ${84-i*20}h8" stroke="var(--dim)" stroke-width="2"/>`).join('')}${dead}`;
+  $('g-hum').innerHTML=`<circle class="line" cx="60" cy="60" r="48"/><circle class="fill val move" id="ring" cx="60" cy="60" r="48" pathLength="100" stroke-dasharray="0 100" style="transform:rotate(-90deg)"/><path class="body val" d="M60 38c9 11 14 18 14 25a14 14 0 0 1-28 0c0-7 5-14 14-25Z"/>${dead}`;
+  $('g-press').innerHTML=`<circle class="glass" cx="60" cy="60" r="56"/>${dial}<text x="30" y="102">960</text><text x="90" y="102">1060</text><g class="val move" id="needle"><path class="hand" d="M60 28 64 62H56Z"/></g><circle cx="60" cy="60" r="6" fill="var(--dim)"/>${dead}`;
+  $('g-rain').innerHTML=`<path class="glass" d="M38 24H82V104a8 8 0 0 1-8 8H46a8 8 0 0 1-8-8Z"/><path class="glass" d="M26 8H94L82 24H38Z"/><path class="body val" id="water" d=""/>${[0,1,2,3].map(i=>`<path d="M82 ${112-i*20-20}h-9" stroke="var(--dim)" stroke-width="2"/>`).join('')}<text id="full" x="101" y="36"></text>${dead}`;
+}
+let spin=null;
+function picture(id,ok,value){$(id).classList.toggle('off',value===null);$(id).querySelector('.dead').style.display=ok?'none':''}
+const within=(v,a,b)=>Math.max(a,Math.min(b,v));
+function movePictures(d){
+  const speed=d.ads?d.speed:null,dir=d.ads?d.dir:null,t=d.sht?d.t:null,h=d.sht?d.h:null,p=d.bme?d.p:null;
+  picture('g-wind',d.ads,speed);picture('g-dir',d.ads,dir);picture('g-temp',d.sht,t);picture('g-hum',d.sht,h);picture('g-press',d.bme,p);
+  if(still.matches){if(spin){spin.cancel();spin=null}}
+  else{ // one turn per second at 20 km/h, and never too fast to see
+    spin=spin||$('cups').animate([{transform:'rotate(0)'},{transform:'rotate(360deg)'}],{duration:1000,iterations:Infinity});
+    spin.updatePlaybackRate(speed===null||speed<.5?0:within(speed/20,.1,2));
+  }
+  if(dir!==null)turn('arrow',dir);
+  if(t!==null)$('mercury').setAttribute('d',`M60 96V${84-within(t,-10,50)}`);
+  $('ring').style.strokeDasharray=`${h===null?0:within(h,0,100)} 100`;
+  if(p!==null)$('needle').style.transform=`rotate(${(within(p,960,1060)-1010)*2.7}deg)`;
+  const mm=!d.rain?null:admin?d.testMm*d.factor:d.rDay,full=[10,20,50,100,200,500].find(x=>x>=mm)||1000;
+  picture('g-rain',d.rain,mm);
+  const high=mm===null?0:within(mm/full,0,1)*80;
+  $('water').setAttribute('d',high?`M40 ${110-high}H80V104a6 6 0 0 1-6 6H46a6 6 0 0 1-6-6Z`:'');
+  $('full').textContent=mm===null?'':show('rain',full).replace(/\.0+$/,'');
+  $('trend').textContent=p===null?'':trend();
+}
+function trend(){
+  const list=(H||[]).filter(p=>p.pressure_hpa!==null),last=list.at(-1);
+  if(!last||S&&S.epoch&&S.epoch-last.t>1800)return'';
+  const old=list.find(p=>last.t-p.t<=10800);
+  if(last.t-old.t<10200)return''; // less than 3 hours known
+  const change=last.pressure_hpa-old.pressure_hpa,[u,f]=unit('press'),n=u==='inHg'?2:1,text=(f(change)-f(0)).toFixed(n);
+  return change>=1?`Rising: +${text} ${u} in 3 hours`:change<=-1?`Falling: ${text} ${u} in 3 hours`:'Steady for 3 hours';
+}
+
+// ---- Connected devices ----
+function drawDevices(d){
+  token=d.token;
+  const busy=d.scan===1;
+  $('scan').disabled=busy;$('scan').textContent=busy?'Scanning…':'Scan now';$('sp').hidden=!busy;$('sp').value=d.progress;
+  if(busy)return;
+  const state=x=>!x.found?[x.inUse?'Not responding':'Missing since the last scan',1]:!x.supported?['Found, not supported yet',1]:x.inUse?['In use',0]:['Found, not in use',0];
+  const note=x=>[x.isNew?'New since the last scan.':'',!x.found?'Check its wiring and power.':x.certain?'Identified by its chip.':'Judged by its address, so it could be something else.',x.found&&x.inUse&&!x.supported?'The station expects a different sensor here.':''].join(' ');
+  $('devs').innerHTML=d.scan===0?'<p>No scan since the last restart.</p>':d.scan===3?'<p class="warn">The sensor cable does not work properly: something holds it down. Disconnect the sensors one by one to find out which.</p>':
+    d.devices.map(x=>{const[t,no]=state(x);return`<div class="dev"><code>${esc(x.address)}</code><div><b>${esc(x.name)}</b><br><small>${esc(note(x))}</small></div><span class="st${no?' no':''}">${t}</span>${x.found&&x.supported&&x.key&&!x.inUse?`<button class="alt" data-key="${esc(x.key)}" data-at="${esc(x.address)}">Use this address</button>`:''}</div>`}).join('');
+  all('[data-key]',b=>b.onclick=async()=>{
+    if(!await ask('Use this sensor?',`The station will read this sensor at ${b.dataset.at} instead of the address used now.`,'Use it'))return;
+    const r=await act('apply',{key:b.dataset.key,value:b.dataset.at});
+    if(r){toast(r.message);watchScan()}
+  });
+}
+async function watchScan(){
+  try{const d=await call('/api/devices');drawDevices(d);if(d.scan===1)setTimeout(watchScan,500)}
+  catch(e){if(e.message!=='login'){toast('No answer from the station. Trying again.');setTimeout(watchScan,3000)}}
+}
+
+// ---- Sensors ----
+const state=(id,ok)=>{$(id).textContent=ok?'Working':'Not responding';$(id).className='st'+(ok?'':' no')};
+function drawSensors(d){
+  state('s-wind',d.ads);state('s-dir',d.ads);state('s-clim',d.sht);state('s-press',d.bme);state('s-rain',d.rain);
+  movePictures(d);
+  $('v-wind').innerHTML=big(show('wind',d.speed),unit('wind')[0]);
+  $('v-dir').innerHTML=d.dir===null?'<span>No reading</span>':`${d.dir.toFixed(0)}° <span>${dirName(d.dir)}</span>`;
+  $('v-clim').innerHTML=d.t===null?'<span>No reading</span>':`${big(show('temp',d.t),unit('temp')[0])} &nbsp;${big(d.h===null?null:d.h.toFixed(1),'%')}`;
+  $('v-press').innerHTML=big(show('press',d.p),unit('press')[0]);
+  if(!admin)$('v-rain').innerHTML=big(show('rain',d.rDay),unit('rain')[0]+' today');
+}
+const num=(v,n,u='')=>v===null?'no reading':v.toFixed(n)+u;
+const act=(what,data)=>post('/debug/action',{do:what,...data});
+let rangeShown='',measuring=false;
+function matchPreset(){const p=$('vmin').value.trim()+','+$('vmax').value.trim();$('preset').value=p==='0,5'||p==='1,5'?p:''}
+function drawCalibration(d){
+  token=d.token;drawSensors(d);drawTest(d.test);
+  const range=`${d.rangeMin}–${d.rangeMax} V = 0–${d.rangeSpeed} m/s`;
+  $('wr').textContent=`${num(d.v1,3,' V')} now. Range in use: ${range}`;
+  if(range!==rangeShown){ // otherwise keep what is being typed
+    rangeShown=range;$('vmin').value=d.rangeMin;$('vmax').value=d.rangeMax;$('smax').value=d.rangeSpeed;matchPreset();
+  }
+  $('dr').textContent=`${num(d.v0,3,' V')} now. Without correction: ${num(d.sensorDir,0,'°')}`;
+  $('cr').textContent=`Without correction: ${num(d.rawT,2,' °C')}, ${num(d.rawH,1,' %')}`;
+  $('pr').textContent=d.bme?`Measured at the station: ${num(d.rawP,2,' hPa')}`:'Check its wiring and power, then press “Check sensors again”.';
+  $('v-rain').innerHTML=`${d.testTips} <span>tips in this test</span>`;
+  $('rr').textContent=`${num(d.testMm,2,' mm')} in this test, ${num(d.testMm*d.factor,2,' mm')} with the multiplier. Since the sensor started ${num(d.rainHours,1,' hours')} ago: ${num(d.counter,2,' mm')}. Sensor version ${d.rainVersion}.`;
+  $('zs').textContent=d.zeroState===1?`Measuring: ${d.zeroCount} of 10`:d.zeroState===2?`${num(d.zero,3,' V')}, steady`:d.zeroState===3?'The voltage was not steady. Try again.':'';
+  drawRainTest(d);
+  if(measuring&&d.zeroState!==1){measuring=false;if(d.zeroState===2)propose('wind_zero')}
+}
+async function propose(what,data){
+  const r=await act('calculate',{what,...data});
+  if(!r)return;
+  if(!r.ok)return toast(r.message);
+  if(await ask(r.label+'?',`Now: ${r.old} ${r.unit}\nNew: ${r.new} ${r.unit}`)){
+    const a=await act('apply',{key:r.key,value:r.new});
+    if(a)toast(a.message);
+  }
+}
+// ---- Guided rain gauge test, and reset ----
+let counting=false,wasTesting=false;
+function rainHint(text){$('rh').textContent=text}
+function rainPanel(open){
+  counting=false;$('rp').hidden=!open;$('rt').hidden=open;$('how').disabled=false;
+  $('rgo').textContent='Start counting';
+  rainHint('The station goes into test mode, so this water is not added to the totals or uploaded. Real rain is not counted either until the test ends.');
+}
+function drawRainTest(d){
+  if(!counting)return;
+  if(!d.test){rainPanel(false);$('ro').innerHTML='<p class="verdict no">The test ended after 15 minutes. Please start again.</p>';return}
+  const mm=(d.testMm*d.factor).toFixed(2);
+  rainHint(d.rain?`${$('how').value==='water'?'Pour slowly, over several minutes, and wait for the last tip.':'Tip the bucket all the way to each side.'} Counted so far: ${d.testTips} tip${d.testTips===1?'':'s'}, ${mm} mm.`:'The rain sensor does not respond. Check its cable and power.');
+}
+async function rainResult(){
+  const water=$('how').value==='water';
+  const r=await act('rain_result',{how:$('how').value,value:$(water?'ml':'nt0').value.trim(),area:$('cm').value.trim()});
+  if(!r)return;
+  if(!r.ok)return toast(r.message);
+  rainPanel(false);
+  if(!wasTesting)await act('test_stop');
+  $('ro').innerHTML=`<p class="verdict${r.passed?'':' no'}">${r.passed?'Passed':'Not passed'}</p><p>${esc(r.numbers)}</p>${r.message?`<p>${esc(r.message)}</p>`:''}`+
+    (r.factorNew&&r.factorNew!==r.factorOld?`<p>A rain multiplier of ${esc(r.factorNew)} instead of ${esc(r.factorOld)} would match your water.</p><button class="alt" id="rf">Use this multiplier</button>`:'');
+  if($('rf'))$('rf').onclick=async()=>{
+    if(!await ask('Change the rain multiplier?',`Now: ${r.factorOld}\nNew: ${r.factorNew}\n\nThis also rescales the stored totals.`))return;
+    const a=await act('apply',{key:'r_factor',value:r.factorNew});
+    if(a){toast(a.message);if(a.ok)$('rf').remove()}
+  };
+}
+function startRain(){
+  $('rt').onclick=()=>{$('ro').innerHTML='';rainPanel(true);$('how').focus()};
+  $('how').onchange=()=>{const w=$('how').value==='water';$('w-tips').hidden=w;$('w-ml').hidden=$('w-cm').hidden=!w};
+  $('rgo').onclick=async()=>{
+    if(counting)return rainResult();
+    try{wasTesting=(await call('/debug/data')).test>0} // what the page shows can be old
+    catch(e){if(e.message!=='login')toast('No answer from the station. Please try again.');return}
+    const r=await act('test_start');
+    if(!r)return;
+    if(!r.ok)return toast(r.message);
+    const d=await call('/debug/data').catch(()=>null);
+    counting=true;$('how').disabled=true;$('rgo').textContent='Done, show the result';
+    if(d)drawCalibration(d);
+  };
+  $('rx').onclick=async()=>{const stop=counting&&!wasTesting;rainPanel(false);if(stop)await act('test_stop')};
+  const choice=()=>document.querySelector('[name=rw]:checked').value;
+  const totals=()=>{
+    const all=choice()==='all',mm=v=>v===null?'unknown':v.toFixed(1)+' mm';
+    $('w-rc').hidden=!all;$('ry').disabled=all&&$('rc').value.trim()!=='RESET';
+    $('rl').textContent=!S.rainTime?(all?'The totals are not shown until the station knows the time.':'This works only after the station knows the time.'):
+      all?`You will lose: today ${mm(S.rDay)}, yesterday ${mm(S.rDay1)}, this week ${mm(S.rWeek)}, last week ${mm(S.rWeek1)}, this month ${mm(S.rMonth)}, last month ${mm(S.rMonth1)}, this year ${mm(S.rYear)}, last year ${mm(S.rYear1)}.`:`You will lose: today ${mm(S.rDay)}.`;
+  };
+  $('rz').onclick=async()=>{
+    try{S=await call('/api/status')}catch(e){if(e.message!=='login')toast('No answer from the station. Please try again.');return}
+    if(S.test)return toast('End test mode first.');
+    document.querySelector('[name=rw]').checked=true;$('rc').value='';totals();$('rd').showModal();
+  };
+  all('[name=rw]',e=>e.onchange=totals);$('rc').oninput=totals;
+  $('rn').onclick=()=>$('rd').close();
+  $('ry').onclick=async()=>{
+    const r=await act('rain_reset',{what:choice(),confirm:$('rc').value.trim()});
+    $('rd').close();if(r)toast(r.message);
+  };
+}
+let testUntil=0;
+function drawTest(seconds){testUntil=seconds>0?Date.now()+seconds*1000:0;tick()}
+function tick(){
+  const s=Math.max(0,Math.round((testUntil-Date.now())/1000)),on=s>0;
+  $('test').classList.toggle('on',on);$('left').textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+  if(!admin)return;
+  all('.tm',b=>b.disabled=!on);all('.need',e=>e.hidden=on);
+  $('testStart').textContent=on?'Count from zero again':'Start test mode';
+}
+setInterval(tick,1000);
+function startCalibration(){
+  $('known').innerHTML=names.map((n,i)=>`<option value="${i*45}">${n[0].toUpperCase()+n.slice(1)}</option>`).join('');
+  const refresh=async()=>drawCalibration(await call('/debug/data'));
+  const press=async what=>{toast('Working…');const r=await act(what);if(r){toast(r.message);refresh().catch(()=>{})}return r};
+  $('testStart').onclick=()=>press('test_start');$('testEnd').onclick=()=>press('test_stop');
+  all('[data-do]',b=>b.onclick=()=>press(b.dataset.do));
+  $('zero').onclick=async()=>{const r=await press('zero_start');measuring=!!(r&&r.ok)};
+  all('[data-cal]',b=>b.onclick=()=>propose(b.dataset.cal,{value:$(b.dataset.from).value.trim(),area:$('cm').value.trim()}));
+  $('preset').onchange=e=>{if(e.target.value)[$('vmin').value,$('vmax').value]=e.target.value.split(',')};
+  $('vmin').oninput=$('vmax').oninput=matchPreset;
+  $('range').onclick=async()=>{
+    const data={min:$('vmin').value.trim(),max:$('vmax').value.trim(),speed:$('smax').value.trim()};
+    const r=await act('range_check',data);
+    if(!r)return;
+    if(!r.ok)return toast(r.message);
+    if(await ask('Change the wind speed range?',`Now: ${r.old}\nNew: ${r.new}\n\nThis replaces a measured zero point.`)){
+      const a=await act('range_save',data);
+      if(a)toast(a.message);
+    }
+  };
+  startRain();
+  repeat(refresh,2000);
+}
+
+// ---- Settings: the station sends the list of fields ----
+const icons={'Login and setup network':'lock',Units:'ruler',ThingSpeak:'up',Calibration:'gauge','Rain totals':'drop',Timing:'clock','Lights and sensor addresses':'chip'};
+const TEXT=0,SECRET=1,HEX=3,CHOICE=5;
+let fields=[];
+const options=f=>f.type===HEX?Array.from({length:f.max-f.min+1},(_,i)=>'0x'+(f.min+i).toString(16).toUpperCase()).map(x=>[x,x]):f.choices.split('|').map((n,i)=>[String(i),n]);
+function fieldHtml(f){
+  const list=f.type===HEX||f.type===CHOICE,wide=f.unit?20+f.unit.length*10:14;
+  const extra=f.type===SECRET?`type="password" autocomplete="new-password" placeholder="${f.key==='wifi_pass'?'':'Unchanged'}"`:f.type===TEXT?'autocapitalize="none" spellcheck="false"':'inputmode="decimal"';
+  return `<div class="f" id="w-${f.key}"><span><label for="${f.key}">${esc(f.label)}</label></span>${list?`<select id="${f.key}">${options(f).map(([v,n])=>`<option value="${esc(v)}"${v===f.value?' selected':''}>${esc(n)}</option>`).join('')}</select>`:
+    `<span class="u" style="--p:${wide}px"><input id="${f.key}" value="${esc(f.value)}" ${extra}>${f.unit?`<em>${esc(f.unit)}</em>`:''}</span>`}<p class="e" id="e-${f.key}"></p>${f.note?`<small>${esc(f.note)}</small>`:''}</div>`;
+}
+const changed=()=>fields.filter(f=>$(f.key).value!==f.value);
+function mark(){
+  const n=changed().length;
+  $('dirty').textContent=n?`${n} change${n>1?'s':''} not saved`:'No changes';
+  $('save').disabled=$('undo').disabled=!n;
+}
+function problem(key,text){if($('w-'+key)){$('w-'+key).classList.toggle('err',!!text);$('e-'+key).textContent=text||''}}
+async function startSettings(){
+  let d;
+  try{d=await call('/api/settings')}catch(e){if(e.message==='login')return;$('fl').textContent='The station did not answer. Trying again…';return setTimeout(startSettings,3000)}
+  token=d.token;
+  const extra=(key,label,note,type=TEXT,u='')=>({key,label,note,type,unit:u,value:'',section:''});
+  const groups=new Map([['Wi-Fi',[extra('wifi_ssid','New network name',d.ssid?`Leave blank to stay on ${d.ssid}`:''),extra('wifi_pass','New network password','Blank means an open network',SECRET)]]]);
+  for(const f of d.settings){if(!groups.has(f.section))groups.set(f.section,[]);groups.get(f.section).push(f)}
+  (groups.get('Rain totals')||[]).push(extra('rain_month','Set rain this month to','Blank means no change',2,'mm'),extra('rain_year','Set rain this year to','Blank means no change',2,'mm'));
+  fields=[...groups.values()].flat();
+  $('form').innerHTML=(d.wifiFailed?'<p class="warn">The last Wi-Fi change did not connect, so the previous network was kept.</p>':'')+
+    [...groups].map(([name,list])=>`<details class="group"${name==='Wi-Fi'&&d.wifiFailed?' open':''}><summary>${icon(icons[name]||'wifi')}${esc(name)}</summary><div class="fields">${list.map(fieldHtml).join('')}</div></details>`).join('');
+  $('form').oninput=e=>{problem(e.target.id,'');mark()};
+  $('form').onsubmit=e=>{e.preventDefault();if(!$('save').disabled)save()};
+  $('undo').onclick=()=>{for(const f of fields){$(f.key).value=f.value;problem(f.key,'')}mark()};
+  $('save').onclick=save;
+  addEventListener('beforeunload',e=>{if(changed().length)e.preventDefault()});
+  mark();
+}
+async function save(){
+  const list=changed(),data=Object.fromEntries(list.map(f=>[f.key,$(f.key).value]));
+  for(const f of fields)problem(f.key,'');
+  const r=await post('/config',{...data,check:1});
+  if(!r)return;
+  if(!r.ok){
+    const keys=Object.keys(r.errors);
+    for(const k of keys){problem(k,r.errors[k]);if($(k))$(k).closest('details').open=true}
+    if(keys[0]&&$(keys[0]))$(keys[0]).focus();
+    return toast(r.message);
+  }
+  const text=f=>v=>f.type===CHOICE?options(f)[v][1]:v||'blank';
+  const lines=list.map(f=>f.type===SECRET?`${f.label}: changed`:`${f.label}: ${text(f)(f.value)} → ${text(f)(data[f.key])}`);
+  if(!await ask('Save and restart?',lines.join('\n')+'\n\nThe station is back in about 20 seconds.','Save and restart'))return;
+  const done=await post('/config',data);
+  if(!done)return;
+  toast(done.message);
+  if(!done.ok)return;
+  restarting=true;
+  for(const f of list)f.value=$(f.key).value; // nothing unsaved is left
+  mark();
+  setTimeout(async function back(){ // the token is new after the restart
+    try{await call('/api/status');location.reload()}catch{setTimeout(back,3000)}
+  },12000);
+}
+
+// ---- System ----
+const dl=(id,rows)=>$(id).innerHTML=rows.map(([a,b])=>`<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('');
+const results=['Running','OK','Refused by ThingSpeak','No connection','Timed out','No usable reply','Station restarted'];
+function span(s){const d=Math.floor(s/86400),h=Math.floor(s/3600)%24,m=Math.floor(s/60)%60;return(d?d+' d ':'')+(h||d?h+' h ':'')+m+' min'}
+function drawSystem(d){
+  const kb=b=>Math.round(b/1024)+' KB',sec=ms=>(ms/1000).toFixed(1)+' s',when=t=>t?new Date(t*1000).toLocaleString():'Time not known';
+  $('ver').textContent='Version '+d.version;$('build').textContent='Build '+d.build;
+  dl('sys',[['Running for',span(d.uptime)],['Last restart',d.restart],['Free memory',`${kb(d.heap)}, lowest ${kb(d.heapMin)}`],['Wi-Fi',d.ssid],['Address',`${d.host}.local, ${d.ip}`],['Station time',d.time]]);
+  const word=levels[level];
+  $('sb').innerHTML=wave(level)+`<div><b>${level?word[0].toUpperCase()+word.slice(1)+' WiFi signal':'WiFi signal not known'}</b><small>${d.rssi?`${d.rssi} dBm. Since the last restart: weakest ${d.rssiMin}, strongest ${d.rssiMax}.`:''}${level===1?' Move the antenna or the router, or add a repeater.':''}</small></div>`;
+  dl('ups',[['Attempts',d.upTotal],['Failed',d.upFailed],['Timeouts',d.upTimeouts],['Longest',sec(d.upLongest)],['Last answer',d.upStatus?d.upStatus+(d.upStatus===200?', OK':''):'None yet'],
+    ['Rain periods waiting',d.logReady?d.logCount+(d.logOldest?', oldest '+when(d.logOldest):''):'File area not working'],['Last rain upload',d.logStatus?'HTTP status '+d.logStatus:'None since the last restart']]);
+  $('log').innerHTML=d.log.map(([t,ms,r,code,rain])=>`<tr><td>${esc(when(t))}</td><td>${rain?'Rain period':'Readings'}</td><td>${r===0||r===6?'–':sec(ms)}</td><td${r>1?' class="no"':''}>${results[r]||'?'}${r>1&&r<6?` (${code})`:''}</td></tr>`).join('')||'<tr><td colspan="4">No uploads yet</td></tr>';
+}
+
+// ---- Start ----
+function drawStatus(s){
+  const first=!S;S=s;readOffset(s);level=s.wifi;drawSignal();
+  $('fv').textContent=', version '+s.version;
+  $('foot').textContent=!s.uploads?'ThingSpeak uploads are off':s.uploadAge<0?'No upload since the last restart':`Last upload ${s.uploadAge<120?s.uploadAge+' seconds':span(s.uploadAge)} ago`;
+  if(!admin)drawTest(s.test);
+  if(page==='dashboard'){if(first)drawUnits();drawDashboard();if(first)drawHistory()}
+  if(page==='sensors'&&!admin)drawSensors(s);
+}
+if(page==='dashboard'){
+  drawCompass();
+  repeat(async()=>{await loadHistory();drawHistory()},120000);
+  let wait;addEventListener('resize',()=>{clearTimeout(wait);wait=setTimeout(drawHistory,150)});
+}
+if(page==='sensors'){drawPictures();repeat(async()=>{await loadHistory();if(!admin&&S)drawSensors(S)},300000)}
+if(page==='devices'){$('scan').onclick=async()=>{if(await act('scan'))watchScan()};watchScan()}
+if(page==='login')$('lu').focus();
+if(needsLogin)startSession();
+if(admin)startCalibration();
+if(page==='settings')startSettings();
+if(page==='system')repeat(async()=>{level=(await call('/api/status')).wifi;drawSystem(await call('/api/system'))},10000);
+if(page==='dashboard'||page==='sensors'&&!admin)repeat(async()=>drawStatus(await call('/api/status')),4000);
+else repeat(async()=>drawStatus(await call('/api/status')),15000);
+}</script>
+</body></html>

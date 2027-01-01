@@ -382,6 +382,29 @@ static void test_settings_conflicts() {
   TEST_ASSERT_NOT_NULL(szSettingsConflict(stSettings));
 }
 
+static void test_wind_range_changes_as_a_whole() {
+  TSettings stSettings;
+  TEST_ASSERT_NULL(szWindRangeFromText("1", "5", "30", stSettings));
+  TEST_ASSERT_EQUAL_FLOAT(1.0f, stSettings.fWindVoltsMin);
+  TEST_ASSERT_EQUAL_FLOAT(5.0f, stSettings.fWindVoltsMax);
+  TEST_ASSERT_NULL(szWindRangeFromText("0", "5", "30", stSettings));
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, stSettings.fWindVoltsMin);
+  // Valid only together: 3 V would conflict with the old maximum of 2 V.
+  TEST_ASSERT_NULL(szWindRangeFromText("0.4", "2", "32.4", stSettings));
+  TEST_ASSERT_NULL(szWindRangeFromText("3", "5", "50", stSettings));
+
+  const char *const aaszBad[][3] = {{"", "5", "30"},  {"1", "", "30"},   {"1", "5", ""},
+                                     {"-1", "5", "30"}, {"1", "7", "30"},  {"1", "5", "0"},
+                                     {"1", "5", "101"}, {"2", "2.4", "30"}, {"5", "1", "30"},
+                                     {"1,5", "5", "30"}, {"nan", "5", "30"}};
+  for (const auto &aszBad : aaszBad) {
+    TEST_ASSERT_NOT_NULL(szWindRangeFromText(aszBad[0], aszBad[1], aszBad[2], stSettings));
+    TEST_ASSERT_EQUAL_FLOAT(3.0f, stSettings.fWindVoltsMin);
+    TEST_ASSERT_EQUAL_FLOAT(5.0f, stSettings.fWindVoltsMax);
+    TEST_ASSERT_EQUAL_FLOAT(50.0f, stSettings.fWindSpeedMaxMps);
+  }
+}
+
 static void test_wifi_details() {
   TEST_ASSERT_TRUE(bWifiDetailsValid("home", "12345678"));
   TEST_ASSERT_TRUE(bWifiDetailsValid("cafe", ""));
@@ -392,24 +415,18 @@ static void test_wifi_details() {
 
 static void test_setup_network_password() {
   TSettings stSettings;
-  TEST_ASSERT_EQUAL_STRING("", szPortalPasswordInUse(stSettings)); // open until first setup
+  TEST_ASSERT_EQUAL_STRING("11223344", szPortalPasswordInUse(stSettings));
+  TEST_ASSERT_NULL(pstFindSetting("wifi_min"));
   TEST_ASSERT_TRUE(bSettingFromText(stFind("web_pass"), "web-password", stSettings));
   TEST_ASSERT_EQUAL_STRING("web-password", szPortalPasswordInUse(stSettings));
   TEST_ASSERT_TRUE(bSettingFromText(stFind("ap_pass"), "other-password", stSettings));
   TEST_ASSERT_EQUAL_STRING("other-password", szPortalPasswordInUse(stSettings));
+  stSettings = TSettings{};
+  TEST_ASSERT_EQUAL_STRING("11223344", szPortalPasswordInUse(stSettings));
 }
 
 static void test_host_name() {
-  char szHost[33];
-  vMakeHostName("WeatherStation-AB12", szHost, sizeof(szHost));
-  TEST_ASSERT_EQUAL_STRING("weatherstation-ab12", szHost);
-  vMakeHostName(" My  Station! ", szHost, sizeof(szHost));
-  TEST_ASSERT_EQUAL_STRING("my-station", szHost);
-  vMakeHostName("\xD7\xA9", szHost, sizeof(szHost));
-  TEST_ASSERT_EQUAL_STRING("weatherstation", szHost);
-  char szSmall[5];
-  vMakeHostName("abcdefgh", szSmall, sizeof(szSmall));
-  TEST_ASSERT_EQUAL_STRING("abcd", szSmall);
+  TEST_ASSERT_EQUAL_STRING("WeatherStation", k_szStationHostName);
 }
 
 static void test_upload_backs_off_and_recovers() {
@@ -834,6 +851,7 @@ int main() {
   RUN_TEST(test_settings_reject_bad_numbers);
   RUN_TEST(test_settings_text_limits);
   RUN_TEST(test_settings_conflicts);
+  RUN_TEST(test_wind_range_changes_as_a_whole);
   RUN_TEST(test_wifi_details);
   RUN_TEST(test_setup_network_password);
   RUN_TEST(test_host_name);

@@ -37,7 +37,6 @@ void setup() {
   vNetworkBegin();
   vClockBegin();
   vUploaderBegin();
-  vWebBegin();
 }
 
 // Nothing here waits for long, except a ThingSpeak upload (usually a few seconds).
@@ -59,11 +58,11 @@ void loop() {
   if (bIntervalElapsed(s_u32LastReportMs, k_u32SerialReportMs)) {
     vPrintReport();
   }
-  if (!s_bFirmwareConfirmed && millis() >= k_u32ConfirmFirmwareMs) {
+  if (!s_bFirmwareConfirmed && bNetworkOnline() && millis() >= k_u32ConfirmFirmwareMs) {
     s_bFirmwareConfirmed = true;
     vFirmwareConfirm();
   }
-  if (g_stSettings.u32RestartHours != 0 && !bTestMode() &&
+  if (bNetworkOnline() && g_stSettings.u32RestartHours != 0 && !bTestMode() &&
       millis() >= g_stSettings.u32RestartHours * 60 * k_u32MinuteMs) {
     vRestartStation("routine restart");
   }

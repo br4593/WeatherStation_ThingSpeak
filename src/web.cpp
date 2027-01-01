@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "local_clock.h"
+#include "network.h"
 #include "rain.h"
 #include "settings.h"
 #include "station.h"
@@ -132,6 +133,12 @@ static void vOnOtaEnd(bool bSuccess) {
 }
 
 void vWebBegin() {
+  static bool s_bRegistered = false;
+  if (s_bRegistered) {
+    s_oServer.begin();
+    return;
+  }
+  s_bRegistered = true;
   s_oServer.on("/", []() {
     s_oServer.send(200, "text/html",
                    "<h1>Weather station</h1><p><a href=\"/sensors\">Sensors</a></p>"
@@ -152,7 +159,9 @@ void vWebBegin() {
 }
 
 void vWebUpdate() {
-  s_oServer.handleClient();
+  if (bNetworkOnline()) {
+    s_oServer.handleClient();
+  }
   ElegantOTA.loop();
   vWebConfigUpdate();
 }

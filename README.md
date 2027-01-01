@@ -19,7 +19,7 @@ This repository contains the code and instructions to set up an ESP32 weather st
 
 ## Components
 
--   ESP32-S2: The main microcontroller unit that manages all sensor data and control.
+-   ESP32-WROOM (PlatformIO board `esp32dev`) manages sensor data and control.
 -   Wind Speed Sensor: Measures wind speed to provide real-time wind velocity data.
 -   Wind Direction Sensor: Detects wind direction to determine the prevailing wind's compass direction.
 -   BME280 Sensor: Provides pressure readings for weather forecasting.
@@ -35,12 +35,14 @@ This repository contains the code and instructions to set up an ESP32 weather st
 
 Built with [PlatformIO](https://platformio.org/).
 
-There are no passwords or keys in the code: a clone builds as it is, and every station is set up over WiFi.
+The initial setup WiFi password is **11223344**. Anyone nearby who knows this shared password can join during first setup. Complete setup in a trusted location and choose a unique web password. Router credentials, the web login and the ThingSpeak key are configured on the device.
 
 1.  Build and upload: `pio run -t upload`
-2.  Join the open WiFi network `WeatherStation-XXXX` with a phone or PC. The setup page opens by itself, or go to `http://192.168.4.1`.
-3.  Choose "Configure WiFi", select your network, enter its password, and choose a web user and password for the station. Do this soon after the first start: the setup network has no password until you have chosen one.
-4.  Back on your own network, open `http://weatherstation-xxxx.local/config` (the same name in lower case), log in, and enter the ThingSpeak channel, write key and other settings.
+2.  Join `WeatherStation-XXXX` with password `11223344`. The setup page opens by itself, or go to `http://192.168.4.1`.
+3.  Choose "Configure WiFi", select your network, enter its password, and choose a web user and password for the station. The station saves the web login after a successful connection and restarts.
+4.  Back on your own network, open `http://WeatherStation.local/config`, log in, and enter the ThingSpeak channel, write key and other settings.
+
+Look for `WeatherStation` in the router's DHCP client list or network scanner. The DHCP and mDNS hostname stays the same when you rename the setup WiFi network.
 
 Settings are stored in the ESP32. They survive new firmware, but are not copied to another board.
 
@@ -54,10 +56,11 @@ In use:
 -   `http://<station ip>/sensors` shows live readings, `/config` changes the settings, `/debug` tests and calibrates the sensors, and `/update` installs new firmware. All use the web login chosen during setup.
 -   `/config` covers WiFi, logins, ThingSpeak, calibration, timing, LED brightness and sensor addresses. The pages use plain HTTP, so open them only on a network you trust and never forward the port to the internet.
 -   Green LED: on = connected, blinking = no WiFi. Red LED: on = powered, blinking = sensor error.
--   If the WiFi network cannot be reached, the setup network opens again. It now uses the web password, unless you set another one on `/config`.
--   Press the config button so that it stays down. After 3 seconds the WiFi setup portal opens, and the station restarts when it closes. Press the button again to release it; until then it does nothing more.
+-   A configured station keeps measuring offline and retries the saved network every 30 seconds, including after an offline boot. WiFi loss does not open setup or force a restart. Routine restarts wait until the station is online. Only completed rain periods have an offline upload history.
+-   Hold the latching config button down for 3 seconds to open WiFi setup. Press it again to release it. After provisioning, the setup network uses the web password unless you set a separate password on `/config`. Change the web login on `/config`.
+-   Setup closes after 3 minutes of inactivity or 15 minutes total. Use the button to reopen it if needed. The normal web pages are unavailable during setup.
 -   Push the config button 6 times within 10 seconds (down and up 3 times) to reset all settings, including the web login. The station then starts the first setup again. The rain total is kept.
--   After a firmware update, leave the station on for 2 minutes. If the new firmware crashes or cannot connect to WiFi before that, the ESP32 goes back to the previous version.
+-   Use PlatformIO for builds. `tools/provisioning_only.py` removes the WiFiManager update routes from a build copy. Only the authenticated ElegantOTA page accepts firmware. After an OTA update, leave the station powered and connected for at least 2 minutes. An offline boot waits for connectivity before normal firmware confirmation. A reset before confirmation can trigger rollback.
 -   `/sensors` shows why the station last restarted.
 -   `/debug` lists the last 20 uploads with their time, duration and result, to find timeouts. An upload during which the station restarted is listed too. A power cut clears the list.
 -   `/sensors` shows the rain of the last hour and 24 hours, and the totals for today, this week, month and year and the ones before. They are kept over restarts. `/config` can correct the month and year totals.
@@ -71,10 +74,11 @@ Testing and calibrating on `/debug`:
 
 1.  Start test mode. Uploads and rain counting pause for up to 15 minutes, so turning the vane or pouring water leaves no trace in the data.
 2.  Look at the live values. "Scan the I2C bus" lists every device that answers.
-3.  Wind speed: hold the cups still, press "Measure", then "Use". Wind direction: hold the vane in a known direction and choose it. The sensor knows 8 directions, so this is exact to 45 degrees.
-4.  Temperature, humidity, pressure: enter the value of a trusted instrument.
-5.  Rain: tip the bucket by hand, and check that each tip adds 1 tip and about 0.28 mm. Then count from zero, pour a measured amount of water slowly, and calculate the multiplier.
-6.  End test mode.
+3.  Wind speed range: choose 0-5 V or 1-5 V, or enter your sensor's own voltages and full scale speed. This works without test mode and needs no restart. It replaces a measured zero, so do it first.
+4.  Wind speed zero: hold the cups still, press "Measure", then "Use". Wind direction: hold the vane in a known direction and choose it. The sensor knows 8 directions, so this is exact to 45 degrees.
+5.  Temperature, humidity, pressure: enter the value of a trusted instrument.
+6.  Rain: tip the bucket by hand, and check that each tip adds 1 tip and about 0.28 mm. Then count from zero, pour a measured amount of water slowly, and calculate the multiplier.
+7.  End test mode.
 
 Names use Hungarian prefixes: `b` bool, `n` int, `u8`/`u16`/`u32` unsigned, `f` float, `sz` C string, `str` String, `p` pointer, `a` array, `st` struct, `o` object, `e` enum, `v` function returning nothing, plus `g_` global, `s_` file or function static, `m_` member and `k_` constant.
 

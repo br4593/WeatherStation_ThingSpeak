@@ -27,6 +27,15 @@ after 15 minutes. Real rain that falls during test mode is not counted.</p>
 
 <h2>Calibration</h2>
 <p>Every change is shown first and saved only after you confirm it.</p>
+<p><b>Wind speed range</b>: the sensor's output in calm air and at full scale, from its
+datasheet. In use: <span id="range"></span></p>
+<label><select id="preset" onchange="usePreset()"><option value="">Custom
+<option value="0,5">0-5 V<option value="1,5">1-5 V</select> output type</label>
+<label><input id="rangeMin" inputmode="decimal" oninput="matchPreset()"> V in calm air</label>
+<label><input id="rangeMax" inputmode="decimal" oninput="matchPreset()"> V at full scale</label>
+<label><input id="rangeSpeed" inputmode="decimal"> m/s at full scale</label>
+<button onclick="setRange()">Change the range</button>
+<p>This replaces a measured zero, so measure the zero again afterwards.</p>
 <p><b>Wind speed zero</b> (test mode): hold the cups still for 10 seconds.<br>
 <button onclick="act('zero_start')">Measure</button>
 <button id="zeroUse" onclick="propose('wind_zero')" disabled>Use</button>
@@ -96,7 +105,32 @@ async function propose(what){
     await act('apply',{key:r.key,value:r.new});
   else $('message').textContent='Nothing was changed.';
 }
+function usePreset(){
+  const p=$('preset').value;
+  if(p)[$('rangeMin').value,$('rangeMax').value]=p.split(',');
+}
+function matchPreset(){
+  const p=$('rangeMin').value.trim()+','+$('rangeMax').value.trim();
+  $('preset').value=p==='0,5'||p==='1,5'?p:'';
+}
+async function setRange(){
+  const data={min:$('rangeMin').value,max:$('rangeMax').value,speed:$('rangeSpeed').value};
+  const r=await act('range_check',data);
+  if(!r||!r.ok)return;
+  if(confirm('Wind speed range\nNow: '+r.old+'\nNew: '+r.new+'\n\nSave the new range?'))
+    await act('range_save',data);
+  else $('message').textContent='Nothing was changed.';
+}
+let rangeShown='';
+function showRange(d){
+  $('range').textContent=d.rangeMin+'-'+d.rangeMax+' V = 0-'+d.rangeSpeed+' m/s';
+  if($('range').textContent===rangeShown)return; // keep what is being typed
+  rangeShown=$('range').textContent;
+  for(const id of ['rangeMin','rangeMax','rangeSpeed'])$(id).value=d[id];
+  matchPreset();
+}
 function show(d){
+  showRange(d);
   const state=ok=>ok?'OK':'ERROR';
   $('mode').textContent=d.test>0?'Test mode is ON, '+Math.ceil(d.test/60)+' min left':
     'Test mode is off';

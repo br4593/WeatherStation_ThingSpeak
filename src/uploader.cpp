@@ -12,6 +12,7 @@
 
 #include "config.h"
 #include "local_clock.h"
+#include "network.h"
 #include "rain.h"
 #include "rain_log.h"
 #include "settings.h"
@@ -202,6 +203,10 @@ static void vSendReadings() {
 }
 
 void vUploaderUpdate() {
+  if (!bNetworkOnline()) {
+    s_u32LastReplyMs = millis(); // offline time is not a ThingSpeak timeout
+    return;
+  }
   if (!bUploadConfigured() || WiFi.status() != WL_CONNECTED || bTestMode() ||
       (s_bRequested && millis() - s_u32LastRequestMs < k_u32RequestGapMs)) {
     return;

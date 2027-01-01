@@ -87,8 +87,6 @@ const TSettingInfo k_astSettings[] = {
                    ESettingType::Number, u32WindAverageS, 15, 3600),
     NUMBER_SETTING("upload_s", k_szTiming, "Shortest time between uploads (seconds)",
                    ESettingType::Number, u32UploadMinS, 15, 3600),
-    NUMBER_SETTING("wifi_min", k_szTiming, "Restart after WiFi is lost for (minutes)",
-                   ESettingType::Number, u32WifiGiveUpMinutes, 1, 60),
     NUMBER_SETTING("restart_h", k_szTiming, "Routine restart every (hours, 0 = never)",
                    ESettingType::Number, u32RestartHours, 0, 720),
     TEXT_SETTING("timezone", k_szTiming, "Timezone (POSIX TZ format)", ESettingType::Text,
@@ -118,27 +116,11 @@ const TSettingInfo *pstFindSetting(const char *szKey) {
 }
 
 const char *szPortalPasswordInUse(const TSettings &stSettings) {
+  if (stSettings.szWebPassword[0] == '\0') {
+    return "11223344";
+  }
   return stSettings.szPortalPassword[0] != '\0' ? stSettings.szPortalPassword
                                                 : stSettings.szWebPassword;
-}
-
-void vMakeHostName(const char *szName, char *szHost, size_t nSize) {
-  size_t nLength = 0;
-  for (; *szName != '\0' && nLength + 1 < nSize; szName++) {
-    const unsigned char u8Char = static_cast<unsigned char>(*szName);
-    if (u8Char < 0x80 && isalnum(u8Char)) {
-      szHost[nLength++] = static_cast<char>(tolower(u8Char));
-    } else if (nLength > 0 && szHost[nLength - 1] != '-') {
-      szHost[nLength++] = '-';
-    }
-  }
-  while (nLength > 0 && szHost[nLength - 1] == '-') {
-    nLength--;
-  }
-  szHost[nLength] = '\0';
-  if (nLength == 0) {
-    snprintf(szHost, nSize, "weatherstation");
-  }
 }
 
 static bool bIsPrintable(const char *szText) {
@@ -239,6 +221,25 @@ const char *szSettingsConflict(const TSettings &stSettings) {
     }
     u32Used |= 1u << u32Field;
   }
+  return nullptr;
+}
+
+const char *szWindRangeFromText(const char *szVoltsMin, const char *szVoltsMax,
+                                const char *szSpeedMaxMps, TSettings &stSettings) {
+  TSettings stNew = stSettings;
+  if (!bSettingFromText(*pstFindSetting("w_vmin"), szVoltsMin, stNew)) {
+    return "The calm air volts must be a number from 0 to 5.";
+  }
+  if (!bSettingFromText(*pstFindSetting("w_vmax"), szVoltsMax, stNew)) {
+    return "The full scale volts must be a number from 0.5 to 6.";
+  }
+  if (!bSettingFromText(*pstFindSetting("w_max"), szSpeedMaxMps, stNew)) {
+    return "The full scale speed must be a number from 1 to 100 m/s.";
+  }
+  if (const char *szConflict = szSettingsConflict(stNew)) {
+    return szConflict;
+  }
+  stSettings = stNew;
   return nullptr;
 }
 

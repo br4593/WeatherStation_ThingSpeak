@@ -81,6 +81,13 @@ static float fReadSensorDirection(float fVolts) {
              : NAN;
 }
 
+static float fWindSpeed(float fVolts, const TSettings &stSettings) {
+  return isfinite(fVolts) ? fVoltsToWindSpeedKmph(fVolts, stSettings.fWindVoltsMin,
+                                                  stSettings.fWindVoltsMax,
+                                                  stSettings.fWindSpeedMaxMps)
+                          : NAN;
+}
+
 static void vAddWind(String &strJson) {
   float afVolts[4] = {NAN, NAN, NAN, NAN};
   for (uint8_t i = 0; i < 4; i++) {
@@ -94,11 +101,10 @@ static void vAddWind(String &strJson) {
 
   const float fSpeedVolts = afVolts[k_u8ChannelWindSpeed];
   const float fSensorDirection = fReadSensorDirection(afVolts[k_u8ChannelWindDirection]);
-  vAddNumber(strJson, "speed",
-             isfinite(fSpeedVolts)
-                 ? fVoltsToWindSpeedKmph(fSpeedVolts, g_stSettings.fWindVoltsMin,
-                                         g_stSettings.fWindVoltsMax, g_stSettings.fWindSpeedMaxMps)
-                 : NAN);
+  vAddNumber(strJson, "speed", fWindSpeed(fSpeedVolts, g_stSettings));
+  vAddNumber(strJson, "rangeMin", g_stSettings.fWindVoltsMin);
+  vAddNumber(strJson, "rangeMax", g_stSettings.fWindVoltsMax);
+  vAddNumber(strJson, "rangeSpeed", g_stSettings.fWindSpeedMaxMps);
   vAddNumber(strJson, "sensorDir", fSensorDirection);
   vAddNumber(strJson, "dir", fWrapDegrees(fSensorDirection + g_stSettings.fDirectionOffsetDeg));
 
@@ -340,6 +346,54 @@ static void vCalculate() {
   }
 }
 
+// Saves the settings and uses them at once. Replies only if that fails.
+static bool bStore(const TSettings &stNew) {
+  if (!bSettingsSave(stNew)) {
+    vReply(false, "The station could not store the value. Please try again.");
+    return false;
+  }
+  g_stSettings = stNew;
+  return true;
+}
+
+// For example: 1-5 V = 0-30 m/s (now 12.3 km/h)
+static String strWindRange(const TSettings &stSettings, float fVolts) {
+  const float fSpeed = fWindSpeed(fVolts, stSettings);
+  char szSpeed[24] = "no reading";
+  if (isfinite(fSpeed)) {
+    snprintf(szSpeed, sizeof(szSpeed), "now %.1f km/h", static_cast<double>(fSpeed));
+  }
+  char szText[96];
+  snprintf(szText, sizeof(szText), "%.4g-%.4g V = 0-%.4g m/s (%s)",
+           static_cast<double>(stSettings.fWindVoltsMin),
+           static_cast<double>(stSettings.fWindVoltsMax),
+           static_cast<double>(stSettings.fWindSpeedMaxMps), szSpeed);
+  return szText;
+}
+
+// The three values belong together, so they are checked and saved as one.
+static void vWindRange(bool bSave) {
+  TSettings stNew = g_stSettings;
+  if (const char *szProblem = szWindRangeFromText(s_pServer->arg("min").c_str(),
+                                                  s_pServer->arg("max").c_str(),
+                                                  s_pServer->arg("speed").c_str(), stNew)) {
+    vReply(false, String("Nothing was saved. ") + szProblem);
+    return;
+  }
+  if (!bSave) {
+    float fVolts = NAN;
+    bReadAdcVolts(k_u8ChannelWindSpeed, fVolts);
+    vReply(true, "Please confirm.",
+           ",\"old\":\"" + strWindRange(g_stSettings, fVolts) + "\",\"new\":\"" +
+               strWindRange(stNew, fVolts) + "\"");
+    return;
+  }
+  if (bStore(stNew)) {
+    vWindDiscard(); // do not average speeds from two different ranges
+    vReply(true, "The wind speed range is saved and in use.");
+  }
+}
+
 // Saves one calibration value and uses it at once.
 static void vApply() {
   static const char *const k_aszKeys[] = {"w_vmin",   "d_offset", "t_offset",
@@ -359,11 +413,9 @@ static void vApply() {
     vReply(false, String("Nothing was saved. ") + szConflict);
     return;
   }
-  if (!bSettingsSave(stNew)) {
-    vReply(false, "The station could not store the value. Please try again.");
+  if (!bStore(stNew)) {
     return;
   }
-  g_stSettings = stNew;
   vSensorsRefresh();
   vReply(true, "Saved and in use.");
 }
@@ -402,6 +454,8 @@ static void vHandleAction() {
     }
   } else if (strDo == "calculate") {
     vCalculate();
+  } else if (strDo == "range_check" || strDo == "range_save") {
+    vWindRange(strDo == "range_save");
   } else if (strDo == "apply") {
     vApply();
   } else {

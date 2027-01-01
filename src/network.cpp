@@ -14,12 +14,15 @@
 #include "station.h"
 #include "web.h"
 
+// Defined only by the restricted WiFiManager build in tools/provisioning_only.py.
+extern void vRequireProvisioningOnlyWiFiManager();
+
 static WiFiManager s_oManager;
 static WiFiManagerParameter *s_pUserField = nullptr;
 static WiFiManagerParameter *s_pPasswordField = nullptr;
-static uint32_t s_u32LastOnlineMs = 0;
+static uint32_t s_u32PortalStartMs = 0;
 static uint32_t s_u32LastReconnectMs = 0;
-static bool s_bWasOnline = true;
+static bool s_bOnline = false;
 
 static Ticker s_oButtonTicker;
 static volatile EButtonEvent s_eButtonEvent = EButtonEvent::None;
@@ -41,85 +44,45 @@ static EButtonEvent eTakeButtonEvent() {
 }
 
 static void vResetSettings() {
+  s_oManager.resetSettings(); // also forget the router in the WiFi driver's NVS
   vSettingsReset();
   vRestartStation("settings reset with the config button");
 }
 
-// Returns true if the portal ended with a WiFi connection.
-static bool bRunPortal() {
-  const uint32_t u32StartMs = millis();
-  while (s_oManager.getConfigPortalActive() && millis() - u32StartMs < k_u32PortalMaxMs) {
-    vWatchdogFeed();
-    vRainUpdate(); // the portal can stay open for a long time during a WiFi outage
-    if (eTakeButtonEvent() == EButtonEvent::ResetSettings) {
-      vResetSettings();
-    }
-    if (s_oManager.process()) {
-      return true;
-    }
-    delay(5);
-  }
-  return false;
-}
-
-// Runs when the portal form is saved. Blank fields keep the current value.
-static void vOnPortalSave() {
+// Only first provisioning collects the web login. Commit it after WiFi connects.
+static void vSaveFirstLogin() {
   TSettings stNew = g_stSettings;
-  const char *szUser = s_pUserField->getValue();
-  const char *szPassword = s_pPasswordField->getValue();
-  bool bValid = true;
-  if (szUser[0] != '\0') {
-    bValid = bSettingFromText(*pstFindSetting("web_user"), szUser, stNew);
-  }
-  if (szPassword[0] != '\0') {
-    bValid = bSettingFromText(*pstFindSetting("web_pass"), szPassword, stNew) && bValid;
-  }
-  if (bValid && szSettingsConflict(stNew) == nullptr && bSettingsSave(stNew)) {
+  if (bSettingFromText(*pstFindSetting("web_user"), s_pUserField->getValue(), stNew) &&
+      bSettingFromText(*pstFindSetting("web_pass"), s_pPasswordField->getValue(), stNew) &&
+      szSettingsConflict(stNew) == nullptr && bSettingsSave(stNew)) {
     g_stSettings = stNew;
   } else {
-    Serial.println("Web login not saved: it is invalid");
+    Serial.println("Web login not saved. Reopen setup with the config button.");
   }
-  s_pPasswordField->setValue("", sizeof(stNew.szWebPassword) - 1); // never show it in the form
 }
 
 static void vSetUpPortal() {
-  // The fields are used for as long as the station runs, so they are never deleted.
-  const bool bFirst = !bSetupDone();
-  s_pUserField = new WiFiManagerParameter(
-      "web_user", bFirst ? "Choose a web user" : "New web user (blank = no change)",
-      bFirst ? g_stSettings.szWebUser : "", sizeof(g_stSettings.szWebUser) - 1,
-      bFirst ? "required" : "");
-  s_pPasswordField = new WiFiManagerParameter(
-      "web_pass",
-      bFirst ? "Choose a web password (8+ characters)" : "New web password (blank = no change)", "",
-      sizeof(g_stSettings.szWebPassword) - 1,
-      bFirst ? "type='password' minlength='8' required" : "type='password' minlength='8'");
-  s_oManager.addParameter(s_pUserField);
-  s_oManager.addParameter(s_pPasswordField);
-  s_oManager.setSaveParamsCallback(vOnPortalSave);
-
-  static const char *s_aszMenu[] = {"wifi", "info", "exit"}; // no firmware upload without a login
-  s_oManager.setMenu(s_aszMenu, 3);
-  s_oManager.setTitle("Weather station setup");
-  s_oManager.setDebugOutput(false); // its log would contain the passwords
-  s_oManager.setConnectTimeout(k_u32ConnectTimeoutS);
-  s_oManager.setConfigPortalTimeout(k_u32PortalTimeoutS);
-  s_oManager.setConfigPortalBlocking(false); // lets bRunPortal() feed the watchdog
-}
-
-// Returns true if WiFi is connected.
-static bool bStartPortal() {
-  Serial.printf("Setup portal open: join the WiFi network %s\n", g_stSettings.szPortalName);
-  s_oManager.startConfigPortal(g_stSettings.szPortalName, szPortalPasswordInUse(g_stSettings));
-  return bRunPortal();
-}
-
-static bool bConnect() {
+  vRequireProvisioningOnlyWiFiManager();
   if (!bSetupDone()) {
-    return bStartPortal(); // also when WiFi details are known: the web login is missing
+    s_pUserField = new WiFiManagerParameter(
+        "web_user", "Choose a web user", g_stSettings.szWebUser,
+        sizeof(g_stSettings.szWebUser) - 1, "required");
+    s_pPasswordField = new WiFiManagerParameter(
+        "web_pass", "Choose a web password (8+ characters)", "",
+        sizeof(g_stSettings.szWebPassword) - 1, "type='password' minlength='8' required");
+    s_oManager.addParameter(s_pUserField);
+    s_oManager.addParameter(s_pPasswordField);
+    s_oManager.setSaveConfigCallback(vSaveFirstLogin);
   }
-  return s_oManager.autoConnect(g_stSettings.szPortalName, szPortalPasswordInUse(g_stSettings)) ||
-         bRunPortal();
+  static const char *s_aszMenu[] = {"wifi", "exit"};
+  s_oManager.setMenu(s_aszMenu, 2);
+  s_oManager.setTitle("Weather station setup");
+  s_oManager.setDebugOutput(false);
+  s_oManager.setConnectTimeout(k_u32ConnectTimeoutS);
+  s_oManager.setSaveConnectTimeout(k_u32ConnectTimeoutS);
+  s_oManager.setConfigPortalTimeout(k_u32PortalTimeoutS);
+  s_oManager.setWebPortalClientCheck(true);
+  s_oManager.setConfigPortalBlocking(false);
 }
 
 // Tries WiFi details from the /config page once, without touching the saved ones.
@@ -155,71 +118,122 @@ static void vTryNewWifi() {
   }
 }
 
-void vNetworkBegin() {
-  pinMode(k_u8PinConfigButton, INPUT_PULLUP);
-  s_oButtonTicker.attach_ms(k_u32ButtonPollMs, vPollButton);
-  vSetGreenLed(ELedMode::Blink);
-
-  vTryNewWifi();
-
-  vSetUpPortal();
-  vWatchdogFeed();
-  if (!bConnect()) {
-    vRestartStation("no WiFi connection", false);
+static void vStartStationWifi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(false); // retry on our own timer
+  if (!WiFi.isConnected()) {
+    WiFi.begin(); // saved router only, no automatic access point
   }
-  if (!bSetupDone()) {
-    vRestartStation("no web password was chosen");
-  }
-
-  WiFi.setAutoReconnect(true);
-  s_u32LastOnlineMs = millis();
-  vSetGreenLed(ELedMode::On);
-
-  char szHost[33];
-  vMakeHostName(g_stSettings.szPortalName, szHost, sizeof(szHost));
-  if (MDNS.begin(szHost)) {
-    MDNS.addService("http", "tcp", 80);
-  }
-  Serial.printf("WiFi connected: %s, open http://%s.local or http://%s\n", WiFi.SSID().c_str(),
-                szHost, WiFi.localIP().toString().c_str());
-}
-
-static void vCheckConnection() {
-  const bool bOnline = WiFi.status() == WL_CONNECTED;
-  if (bOnline != s_bWasOnline) {
-    s_bWasOnline = bOnline;
-    s_u32LastReconnectMs = millis();
-    vSetGreenLed(bOnline ? ELedMode::On : ELedMode::Blink);
-    Serial.println(bOnline ? "WiFi is back" : "WiFi lost, reconnecting");
-  }
-  if (bOnline) {
-    s_u32LastOnlineMs = millis();
-    return;
-  }
-  if (millis() - s_u32LastOnlineMs >= g_stSettings.u32WifiGiveUpMinutes * k_u32MinuteMs) {
-    vRestartStation("WiFi did not come back");
-  }
-  if (bIntervalElapsed(s_u32LastReconnectMs, k_u32WifiReconnectMs)) {
-    WiFi.reconnect();
-  }
+  s_u32LastReconnectMs = millis();
 }
 
 static void vOpenPortal() {
+  if (s_bOnline) {
+    vWebStop();
+    MDNS.end();
+    s_bOnline = false;
+  }
   vSetGreenLed(ELedMode::Blink);
-  vWebStop(); // the portal uses port 80 too
-  bStartPortal();
-  vRestartStation("WiFi setup portal closed");
-}
-
-static void vCheckButton() {
-  switch (eTakeButtonEvent()) {
-  case EButtonEvent::OpenPortal: vOpenPortal(); break;
-  case EButtonEvent::ResetSettings: vResetSettings(); break;
-  case EButtonEvent::None: break;
+  WiFi.setAutoReconnect(false);
+  WiFi.disconnect();
+  s_u32PortalStartMs = millis();
+  s_oManager.startConfigPortal(g_stSettings.szPortalName, szPortalPasswordInUse(g_stSettings));
+  if (s_oManager.getConfigPortalActive() && !uint32_t(WiFi.softAPIP())) {
+    s_oManager.stopConfigPortal();
+  }
+  if (s_oManager.getConfigPortalActive()) {
+    Serial.printf("Setup portal open: join %s\n", g_stSettings.szPortalName);
+  } else if (bSetupDone()) {
+    vStartStationWifi();
   }
 }
 
+static void vProcessPortal() {
+  if (millis() - s_u32PortalStartMs >= k_u32PortalMaxMs) {
+    s_oManager.stopConfigPortal();
+  } else {
+    s_oManager.process();
+  }
+  // process() handles the form and connection attempt synchronously. Do not
+  // let a later visitor see the previous attempt's credentials in the form.
+  if (s_pPasswordField && s_pPasswordField->getValue()[0] != '\0') {
+    s_pPasswordField->setValue("", sizeof(g_stSettings.szWebPassword) - 1);
+    s_pUserField->setValue(g_stSettings.szWebUser, sizeof(g_stSettings.szWebUser) - 1);
+  }
+  if (s_oManager.getConfigPortalActive()) {
+    return;
+  }
+  if (s_pPasswordField && bSetupDone()) {
+    vRestartStation("first setup complete"); // discard first-login form and callback
+    return;
+  }
+  if (bSetupDone()) {
+    vStartStationWifi();
+  } else {
+    WiFi.mode(WIFI_OFF);
+    Serial.println("Setup closed. Hold the config button for 3 seconds to try again.");
+  }
+}
+
+void vNetworkBegin() {
+  // Set DHCP's hostname before any path starts the station interface.
+  WiFi.setHostname(k_szStationHostName);
+  Serial.printf("Station hostname: %s\n", k_szStationHostName);
+
+  pinMode(k_u8PinConfigButton, INPUT_PULLUP);
+  s_oButtonTicker.attach_ms(k_u32ButtonPollMs, vPollButton);
+  vSetGreenLed(ELedMode::Blink);
+  vSetUpPortal();
+  if (bSetupDone()) {
+    vTryNewWifi();
+    vStartStationWifi();
+  } else {
+    vOpenPortal();
+  }
+}
+
+bool bNetworkOnline() { return s_bOnline; }
+
 void vNetworkUpdate() {
-  vCheckConnection();
-  vCheckButton();
+  const EButtonEvent eEvent = eTakeButtonEvent();
+  if (eEvent == EButtonEvent::ResetSettings) {
+    vResetSettings();
+    return;
+  }
+  if (s_oManager.getConfigPortalActive()) {
+    vProcessPortal();
+    return;
+  }
+  if (eEvent == EButtonEvent::OpenPortal) {
+    vOpenPortal();
+    return;
+  }
+  if (!bSetupDone()) {
+    return;
+  }
+
+  const bool bOnline = WiFi.isConnected();
+  if (bOnline != s_bOnline) {
+    s_bOnline = bOnline;
+    s_u32LastReconnectMs = millis();
+    vSetGreenLed(bOnline ? ELedMode::On : ELedMode::Blink);
+    if (bOnline) {
+      const char *szHost = WiFi.getHostname();
+      if (MDNS.begin(szHost)) {
+        MDNS.addService("http", "tcp", 80);
+      }
+      vWebBegin();
+      Serial.printf("WiFi connected: %s, open http://%s.local or http://%s\n",
+                    WiFi.SSID().c_str(), szHost, WiFi.localIP().toString().c_str());
+    } else {
+      vWebStop();
+      MDNS.end();
+      Serial.println("WiFi lost, continuing offline");
+    }
+  }
+  if (!bOnline && bIntervalElapsed(s_u32LastReconnectMs, k_u32WifiReconnectMs)) {
+    if (!WiFi.reconnect()) {
+      vStartStationWifi();
+    }
+  }
 }

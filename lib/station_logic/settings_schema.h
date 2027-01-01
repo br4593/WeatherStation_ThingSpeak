@@ -47,7 +47,6 @@ struct TSettings {
   uint32_t u32ClimateMinutes = 15;
   uint32_t u32WindAverageS = 60;
   uint32_t u32UploadMinS = 25;
-  uint32_t u32WifiGiveUpMinutes = 5;
   uint32_t u32RestartHours = 24;
   char szTimezone[65] = "IST-2IDT,M3.4.4/26,M10.5.0"; // Jerusalem
   char szNtpServer[65] = "pool.ntp.org";
@@ -87,10 +86,13 @@ bool bSettingFromText(const TSettingInfo &stInfo, const char *szText, TSettings 
 bool bParseDecimal(const char *szText, double dMin, double dMax, double &dValue);
 // Checks rules that involve several settings. Returns nullptr when all is well.
 const char *szSettingsConflict(const TSettings &stSettings);
-// Password of the setup access point: "" (open) only until the first setup is done.
+// Changes the wind speed sensor's range as a whole. Returns nullptr when it is stored, or
+// the problem, and then changes nothing.
+const char *szWindRangeFromText(const char *szVoltsMin, const char *szVoltsMax,
+                                const char *szSpeedMaxMps, TSettings &stSettings);
+// Setup uses the initial password until the owner chooses a web login.
 const char *szPortalPasswordInUse(const TSettings &stSettings);
-// Turns the access point name into a valid network name: "My Station" -> "my-station".
-void vMakeHostName(const char *szName, char *szHost, size_t nSize);
+constexpr char k_szStationHostName[] = "WeatherStation";
 // New WiFi details: a blank password means an open network.
 bool bWifiDetailsValid(const char *szSsid, const char *szPassword);
 

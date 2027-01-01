@@ -6,103 +6,109 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define TEXT_SETTING(key, section, label, type, member, minLength) \
-  {key,       section,                                             \
-   label,     type,                                                \
-   offsetof(TSettings, member),                                    \
-   minLength, sizeof(TSettings::member) - 1, nullptr}
-#define NUMBER_SETTING(key, section, label, type, member, minValue, maxValue) \
-  {key, section, label, type, offsetof(TSettings, member), minValue, maxValue, nullptr}
-#define CHOICE_SETTING(key, section, label, member, maxValue, choices) \
-  {key, section,  label,  ESettingType::Choice, offsetof(TSettings, member), \
-   0,   maxValue, choices}
+#define TEXT_SETTING(key, section, label, type, member, minLength, note)                        \
+  {key,       section, label, type, offsetof(TSettings, member),                                \
+   minLength, sizeof(TSettings::member) - 1, nullptr, "", note}
+#define NUMBER_SETTING(key, section, label, type, member, minValue, maxValue, unit, note)       \
+  {key,     section, label, type, offsetof(TSettings, member), minValue, maxValue, nullptr, unit, \
+   note}
+#define CHOICE_SETTING(key, section, label, member, maxValue, choices, note)                    \
+  {key, section,  label,   ESettingType::Choice, offsetof(TSettings, member),                   \
+   0,   maxValue, choices, "",                   note}
+#define FIELD_SETTING(key, label, member)                                                       \
+  CHOICE_SETTING(key, k_szThingSpeak, label, member, 8,                                         \
+                 "Do not upload|Field 1|Field 2|Field 3|Field 4|Field 5|Field 6|Field 7|Field 8", "")
 
-static const char k_szAccess[] = "Login and setup access point";
-static const char k_szThingSpeak[] = "ThingSpeak (field 0 = do not upload)";
+#define DEGREE "\xC2\xB0" // the degree sign in UTF-8
+
+// The web page chooses an icon by these names.
+static const char k_szAccess[] = "Login and setup network";
+static const char k_szUnits[] = "Units";
+static const char k_szThingSpeak[] = "ThingSpeak";
 static const char k_szCalibration[] = "Calibration";
 static const char k_szRain[] = "Rain totals";
 static const char k_szTiming[] = "Timing";
-static const char k_szHardware[] = "LEDs and I2C addresses";
+static const char k_szHardware[] = "Lights and sensor addresses";
 
 const TSettingInfo k_astSettings[] = {
-    TEXT_SETTING("web_user", k_szAccess, "Web user", ESettingType::Text, szWebUser, 1),
-    TEXT_SETTING("web_pass", k_szAccess, "Web password (8+ characters)", ESettingType::Secret,
-                 szWebPassword, 8),
-    TEXT_SETTING("ap_name", k_szAccess, "Setup access point name", ESettingType::Text,
-                 szPortalName, 1),
-    TEXT_SETTING("ap_pass", k_szAccess,
-                 "Setup access point password (8+ characters, starts as the web password)",
-                 ESettingType::Secret, szPortalPassword, 8),
+    TEXT_SETTING("web_user", k_szAccess, "Login name", ESettingType::Text, szWebUser, 1, ""),
+    TEXT_SETTING("web_pass", k_szAccess, "New login password", ESettingType::Secret, szWebPassword,
+                 8, "At least 8 characters"),
+    TEXT_SETTING("ap_name", k_szAccess, "Setup network name", ESettingType::Text, szPortalName, 1,
+                 "Shown when you hold the config button"),
+    TEXT_SETTING("ap_pass", k_szAccess, "New setup network password", ESettingType::Secret,
+                 szPortalPassword, 8, "Starts as the login password"),
+
+    CHOICE_SETTING("u_temp", k_szUnits, "Temperature", u32UnitTemperature, 1,
+                   DEGREE "C|" DEGREE "F", ""),
+    CHOICE_SETTING("u_wind", k_szUnits, "Wind", u32UnitWind, 3, "km/h|m/s|mph|knots", ""),
+    CHOICE_SETTING("u_press", k_szUnits, "Pressure", u32UnitPressure, 2, "hPa|mmHg|inHg", ""),
+    CHOICE_SETTING("u_rain", k_szUnits, "Rain", u32UnitRain, 1, "mm|inches",
+                   "Visitors can choose their own units. Uploads stay metric."),
 
     NUMBER_SETTING("ts_channel", k_szThingSpeak, "Channel number", ESettingType::Number, u32Channel,
-                   0, 4294967295.0),
-    TEXT_SETTING("ts_key", k_szThingSpeak, "Write API key", ESettingType::Secret, szWriteKey, 1),
-    NUMBER_SETTING("f_temp", k_szThingSpeak, "Temperature field", ESettingType::Number,
-                   u32FieldTemperature, 0, 8),
-    NUMBER_SETTING("f_hum", k_szThingSpeak, "Humidity field", ESettingType::Number,
-                   u32FieldHumidity, 0, 8),
-    NUMBER_SETTING("f_press", k_szThingSpeak, "Pressure field", ESettingType::Number,
-                   u32FieldPressure, 0, 8),
-    NUMBER_SETTING("f_wspd", k_szThingSpeak, "Wind speed field", ESettingType::Number,
-                   u32FieldWindSpeed, 0, 8),
-    NUMBER_SETTING("f_wdir", k_szThingSpeak, "Wind direction field", ESettingType::Number,
-                   u32FieldWindDirection, 0, 8),
-    NUMBER_SETTING("f_vpd", k_szThingSpeak, "VPD field", ESettingType::Number, u32FieldVpd, 0, 8),
-    NUMBER_SETTING("f_heat", k_szThingSpeak, "Heat index field", ESettingType::Number,
-                   u32FieldHeatIndex, 0, 8),
-    NUMBER_SETTING("f_rain", k_szThingSpeak, "Rain field", ESettingType::Number, u32FieldRain, 0,
-                   8),
+                   0, 4294967295.0, "", "0 turns uploads off"),
+    TEXT_SETTING("ts_key", k_szThingSpeak, "New write key", ESettingType::Secret, szWriteKey, 1,
+                 ""),
+    FIELD_SETTING("f_temp", "Temperature", u32FieldTemperature),
+    FIELD_SETTING("f_hum", "Humidity", u32FieldHumidity),
+    FIELD_SETTING("f_press", "Pressure", u32FieldPressure),
+    FIELD_SETTING("f_wspd", "Wind speed", u32FieldWindSpeed),
+    FIELD_SETTING("f_wdir", "Wind direction", u32FieldWindDirection),
+    FIELD_SETTING("f_vpd", "Air dryness (VPD)", u32FieldVpd),
+    FIELD_SETTING("f_heat", "Heat index", u32FieldHeatIndex),
+    FIELD_SETTING("f_rain", "Rain", u32FieldRain),
 
-    NUMBER_SETTING("w_vmin", k_szCalibration, "Wind speed sensor: volts in calm air",
-                   ESettingType::Decimal, fWindVoltsMin, 0, 5),
-    NUMBER_SETTING("w_vmax", k_szCalibration, "Wind speed sensor: volts at full scale",
-                   ESettingType::Decimal, fWindVoltsMax, 0.5, 6),
-    NUMBER_SETTING("w_max", k_szCalibration, "Wind speed sensor: full scale (m/s)",
-                   ESettingType::Decimal, fWindSpeedMaxMps, 1, 100),
-    NUMBER_SETTING("d_vmax", k_szCalibration, "Wind direction sensor: volts at northwest",
-                   ESettingType::Decimal, fDirectionVoltsMax, 1, 6),
-    NUMBER_SETTING("d_offset", k_szCalibration, "Wind direction correction (degrees)",
-                   ESettingType::Decimal, fDirectionOffsetDeg, -360, 360),
-    NUMBER_SETTING("t_offset", k_szCalibration, "Temperature correction (C)", ESettingType::Decimal,
-                   fTemperatureOffsetC, -20, 20),
-    NUMBER_SETTING("h_offset", k_szCalibration, "Humidity correction (%)", ESettingType::Decimal,
-                   fHumidityOffsetPct, -50, 50),
-    NUMBER_SETTING("p_offset", k_szCalibration, "Pressure correction (hPa)", ESettingType::Decimal,
-                   fPressureOffsetHpa, -100, 100),
-    NUMBER_SETTING("altitude", k_szCalibration, "Station altitude (m)", ESettingType::Decimal,
-                   fAltitudeM, -500, 9000),
+    NUMBER_SETTING("w_vmin", k_szCalibration, "Wind speed: calm-air voltage",
+                   ESettingType::Decimal, fWindVoltsMin, 0, 5, "V", ""),
+    NUMBER_SETTING("w_vmax", k_szCalibration, "Wind speed: full-scale voltage",
+                   ESettingType::Decimal, fWindVoltsMax, 0.5, 6, "V", ""),
+    NUMBER_SETTING("w_max", k_szCalibration, "Wind speed: top speed", ESettingType::Decimal,
+                   fWindSpeedMaxMps, 1, 100, "m/s", "At the full-scale voltage"),
+    NUMBER_SETTING("d_vmax", k_szCalibration, "Wind direction: northwest voltage",
+                   ESettingType::Decimal, fDirectionVoltsMax, 1, 6, "V", ""),
+    NUMBER_SETTING("d_offset", k_szCalibration, "Wind direction correction", ESettingType::Decimal,
+                   fDirectionOffsetDeg, -360, 360, DEGREE, ""),
+    NUMBER_SETTING("t_offset", k_szCalibration, "Temperature correction", ESettingType::Decimal,
+                   fTemperatureOffsetC, -20, 20, DEGREE "C", ""),
+    NUMBER_SETTING("h_offset", k_szCalibration, "Humidity correction", ESettingType::Decimal,
+                   fHumidityOffsetPct, -50, 50, "%", ""),
+    NUMBER_SETTING("p_offset", k_szCalibration, "Pressure correction", ESettingType::Decimal,
+                   fPressureOffsetHpa, -100, 100, "hPa", ""),
+    NUMBER_SETTING("altitude", k_szCalibration, "Station altitude", ESettingType::Decimal,
+                   fAltitudeM, -500, 9000, "m", "Used for the sea-level pressure"),
     NUMBER_SETTING("r_factor", k_szCalibration, "Rain multiplier", ESettingType::Decimal,
-                   fRainFactor, 0.1, 10),
+                   fRainFactor, 0.1, 10, "", ""),
 
-    CHOICE_SETTING("r_upload", k_szRain, "Rain field on ThingSpeak contains", u32RainUpload, 2,
-                   "Rain today (running total)|Rain since the last upload|Rain per period"),
-    NUMBER_SETTING("r_period", k_szRain, "Period length (minutes, counted from midnight)",
-                   ESettingType::Number, u32RainPeriodMinutes, 5, 1440),
-    CHOICE_SETTING("week_start", k_szRain, "First day of the week", u32FirstWeekday, 6,
-                   "Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday"),
+    CHOICE_SETTING("r_upload", k_szRain, "Rain sent to ThingSpeak", u32RainUpload, 2,
+                   "Running total for today|Since the last upload|Per period", ""),
+    NUMBER_SETTING("r_period", k_szRain, "Period length", ESettingType::Number,
+                   u32RainPeriodMinutes, 5, 1440, "min", "Counted from midnight"),
+    CHOICE_SETTING("week_start", k_szRain, "Week starts on", u32FirstWeekday, 6,
+                   "Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday", ""),
 
-    NUMBER_SETTING("climate_min", k_szTiming, "Temperature, humidity, pressure: every (minutes)",
-                   ESettingType::Number, u32ClimateMinutes, 1, 1440),
-    NUMBER_SETTING("wind_avg_s", k_szTiming, "Wind average and upload: every (seconds)",
-                   ESettingType::Number, u32WindAverageS, 15, 3600),
-    NUMBER_SETTING("upload_s", k_szTiming, "Shortest time between uploads (seconds)",
-                   ESettingType::Number, u32UploadMinS, 15, 3600),
-    NUMBER_SETTING("restart_h", k_szTiming, "Routine restart every (hours, 0 = never)",
-                   ESettingType::Number, u32RestartHours, 0, 720),
-    TEXT_SETTING("timezone", k_szTiming, "Timezone (POSIX TZ format)", ESettingType::Text,
-                 szTimezone, 3),
-    TEXT_SETTING("ntp", k_szTiming, "Time server", ESettingType::Text, szNtpServer, 1),
+    NUMBER_SETTING("climate_min", k_szTiming, "Measure temperature, humidity and pressure every",
+                   ESettingType::Number, u32ClimateMinutes, 1, 1440, "min", ""),
+    NUMBER_SETTING("wind_avg_s", k_szTiming, "Average and upload wind every", ESettingType::Number,
+                   u32WindAverageS, 15, 3600, "s", ""),
+    NUMBER_SETTING("upload_s", k_szTiming, "Shortest time between uploads", ESettingType::Number,
+                   u32UploadMinS, 15, 3600, "s", ""),
+    NUMBER_SETTING("restart_h", k_szTiming, "Routine restart every", ESettingType::Number,
+                   u32RestartHours, 0, 720, "hours", "0 means never"),
+    TEXT_SETTING("timezone", k_szTiming, "Time zone", ESettingType::Text, szTimezone, 3,
+                 "In POSIX TZ format"),
+    TEXT_SETTING("ntp", k_szTiming, "Time server", ESettingType::Text, szNtpServer, 1, ""),
 
-    NUMBER_SETTING("led_red", k_szHardware, "Red LED brightness (0-255)", ESettingType::Number,
-                   u32RedBrightness, 0, 255),
-    NUMBER_SETTING("led_green", k_szHardware, "Green LED brightness (0-255)", ESettingType::Number,
-                   u32GreenBrightness, 0, 255),
-    NUMBER_SETTING("a_ads", k_szHardware, "ADS1115 address (0x48-0x4B)", ESettingType::Hex,
-                   u32AddressAds1115, 0x48, 0x4B),
-    NUMBER_SETTING("a_sht", k_szHardware, "SHT31 address (0x44-0x45)", ESettingType::Hex,
-                   u32AddressSht31, 0x44, 0x45),
-    NUMBER_SETTING("a_bme", k_szHardware, "BME280 address (0x76-0x77)", ESettingType::Hex,
-                   u32AddressBme280, 0x76, 0x77),
+    NUMBER_SETTING("led_red", k_szHardware, "Red light brightness", ESettingType::Number,
+                   u32RedBrightness, 0, 255, "", "0 to 255"),
+    NUMBER_SETTING("led_green", k_szHardware, "Green light brightness", ESettingType::Number,
+                   u32GreenBrightness, 0, 255, "", "0 to 255"),
+    NUMBER_SETTING("a_ads", k_szHardware, "Wind sensor converter (ADS1115)", ESettingType::Hex,
+                   u32AddressAds1115, 0x48, 0x4B, "", ""),
+    NUMBER_SETTING("a_sht", k_szHardware, "Temperature sensor (SHT31)", ESettingType::Hex,
+                   u32AddressSht31, 0x44, 0x45, "", ""),
+    NUMBER_SETTING("a_bme", k_szHardware, "Pressure sensor (BME280)", ESettingType::Hex,
+                   u32AddressBme280, 0x76, 0x77, "", ""),
 };
 const size_t k_nSettingCount = sizeof(k_astSettings) / sizeof(k_astSettings[0]);
 
@@ -203,23 +209,52 @@ bool bSettingFromText(const TSettingInfo &stInfo, const char *szText, TSettings 
   return true;
 }
 
-const char *szSettingsConflict(const TSettings &stSettings) {
+void vSettingProblem(const TSettingInfo &stInfo, char *szText, size_t nSize) {
+  switch (stInfo.eType) {
+  case ESettingType::Text:
+  case ESettingType::Secret:
+    snprintf(szText, nSize, "Use %.0f to %.0f characters.", stInfo.dMin, stInfo.dMax);
+    break;
+  case ESettingType::Hex:
+    snprintf(szText, nSize, "Choose an address from 0x%X to 0x%X.",
+             static_cast<unsigned>(stInfo.dMin), static_cast<unsigned>(stInfo.dMax));
+    break;
+  case ESettingType::Decimal:
+    snprintf(szText, nSize, "Enter a number from %g to %g.", stInfo.dMin, stInfo.dMax);
+    break;
+  case ESettingType::Number:
+  case ESettingType::Choice:
+    snprintf(szText, nSize, "Enter a whole number from %.0f to %.0f.", stInfo.dMin, stInfo.dMax);
+    break;
+  }
+}
+
+const char *szSettingsConflict(const TSettings &stSettings, const char **pszKey) {
+  const char *szIgnored = nullptr;
+  const char *&szKey = pszKey != nullptr ? *pszKey : szIgnored;
   if (stSettings.fWindVoltsMax - stSettings.fWindVoltsMin < 0.5f) {
-    return "Wind speed sensor: full scale volts must be at least 0.5 V above calm air volts.";
+    szKey = "w_vmax";
+    return "The full-scale voltage must be at least 0.5 V above the calm-air voltage.";
   }
   if (strchr(stSettings.szWebUser, ':') != nullptr) {
-    return "The web user cannot contain a colon.";
+    szKey = "web_user";
+    return "The login name cannot contain a colon.";
   }
-  const uint32_t au32Fields[] = {
-      stSettings.u32FieldTemperature, stSettings.u32FieldHumidity,      stSettings.u32FieldPressure,
-      stSettings.u32FieldWindSpeed,   stSettings.u32FieldWindDirection, stSettings.u32FieldVpd,
-      stSettings.u32FieldHeatIndex,   stSettings.u32FieldRain};
+  const struct {
+    const char *szKey;
+    uint32_t u32Field;
+  } astFields[] = {
+      {"f_temp", stSettings.u32FieldTemperature}, {"f_hum", stSettings.u32FieldHumidity},
+      {"f_press", stSettings.u32FieldPressure},   {"f_wspd", stSettings.u32FieldWindSpeed},
+      {"f_wdir", stSettings.u32FieldWindDirection}, {"f_vpd", stSettings.u32FieldVpd},
+      {"f_heat", stSettings.u32FieldHeatIndex},   {"f_rain", stSettings.u32FieldRain}};
   uint32_t u32Used = 0;
-  for (uint32_t u32Field : au32Fields) {
-    if (u32Field != 0 && (u32Used & (1u << u32Field))) {
-      return "Two readings use the same ThingSpeak field.";
+  for (const auto &stField : astFields) {
+    if (stField.u32Field != 0 && (u32Used & (1u << stField.u32Field))) {
+      szKey = stField.szKey;
+      return "Another reading already uses this ThingSpeak field.";
     }
-    u32Used |= 1u << u32Field;
+    u32Used |= 1u << stField.u32Field;
   }
   return nullptr;
 }
@@ -228,13 +263,13 @@ const char *szWindRangeFromText(const char *szVoltsMin, const char *szVoltsMax,
                                 const char *szSpeedMaxMps, TSettings &stSettings) {
   TSettings stNew = stSettings;
   if (!bSettingFromText(*pstFindSetting("w_vmin"), szVoltsMin, stNew)) {
-    return "The calm air volts must be a number from 0 to 5.";
+    return "The calm-air voltage must be a number from 0 to 5.";
   }
   if (!bSettingFromText(*pstFindSetting("w_vmax"), szVoltsMax, stNew)) {
-    return "The full scale volts must be a number from 0.5 to 6.";
+    return "The full-scale voltage must be a number from 0.5 to 6.";
   }
   if (!bSettingFromText(*pstFindSetting("w_max"), szSpeedMaxMps, stNew)) {
-    return "The full scale speed must be a number from 1 to 100 m/s.";
+    return "The top wind speed must be a number from 1 to 100 m/s.";
   }
   if (const char *szConflict = szSettingsConflict(stNew)) {
     return szConflict;

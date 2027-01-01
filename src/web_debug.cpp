@@ -1,91 +1,29 @@
 #include "web_debug.h"
 
 #include <calibration.h>
+#include <rain_tracker.h>
 #include <station_logic.h>
 
 #include "config.h"
-#include "i2c_bus.h"
+#include "i2c_scan.h"
 #include "rain.h"
-#include "rain_log.h"
 #include "sensors.h"
 #include "settings.h"
 #include "station.h"
 #include "test_mode.h"
-#include "uploader.h"
 #include "web_auth.h"
-#include "web_debug_page.h"
+#include "web_json.h"
 #include "wind.h"
 
 static constexpr float k_fMaxCalmVolts = 1.5f;
-static constexpr uint32_t k_u32ScanLimitMs = 3000; // a stuck bus answers slowly
 
 static WebServer *s_pServer = nullptr;
-
-static void vHandlePage() {
-  if (!bWebAuthorized()) {
-    return;
-  }
-  s_pServer->sendHeader("Cache-Control", "no-store");
-  s_pServer->sendHeader("X-Frame-Options", "DENY");
-  s_pServer->setContentLength(CONTENT_LENGTH_UNKNOWN);
-  s_pServer->send(200, "text/html", "");
-  s_pServer->sendContent_P(k_szDebugPageStart);
-  s_pServer->sendContent(szWebToken());
-  s_pServer->sendContent_P(k_szDebugPageEnd);
-  s_pServer->sendContent("");
-}
-
-// ---- Live values ----
-
-static void vAddJson(String &strJson, const char *szName, const char *szValue) {
-  strJson += strJson.length() > 1 ? ",\"" : "\"";
-  strJson += szName;
-  strJson += "\":";
-  strJson += szValue;
-}
-
-static void vAddNumber(String &strJson, const char *szName, float fValue) {
-  char szValue[24] = "null"; // no reading
-  if (isfinite(fValue)) {
-    snprintf(szValue, sizeof(szValue), "%.4f", static_cast<double>(fValue));
-  }
-  vAddJson(strJson, szName, szValue);
-}
-
-static void vAddInteger(String &strJson, const char *szName, long nValue) {
-  char szValue[16];
-  snprintf(szValue, sizeof(szValue), "%ld", nValue);
-  vAddJson(strJson, szName, szValue);
-}
-
-static void vAddBool(String &strJson, const char *szName, bool bValue) {
-  vAddJson(strJson, szName, bValue ? "true" : "false");
-}
-
-// Keeps only characters that are safe in JSON and HTML.
-static void vAddText(String &strJson, const char *szName, const char *szText) {
-  String strValue = "\"";
-  for (; *szText != '\0'; szText++) {
-    if (isalnum(static_cast<unsigned char>(*szText)) || strchr(" .-_", *szText) != nullptr) {
-      strValue += *szText;
-    }
-  }
-  strValue += "\"";
-  vAddJson(strJson, szName, strValue.c_str());
-}
 
 static float fReadSensorDirection(float fVolts) {
   int nDegrees = 0;
   return bVoltsToWindDirection(fVolts, g_stSettings.fDirectionVoltsMax, nDegrees)
              ? static_cast<float>(nDegrees)
              : NAN;
-}
-
-static float fWindSpeed(float fVolts, const TSettings &stSettings) {
-  return isfinite(fVolts) ? fVoltsToWindSpeedKmph(fVolts, stSettings.fWindVoltsMin,
-                                                  stSettings.fWindVoltsMax,
-                                                  stSettings.fWindSpeedMaxMps)
-                          : NAN;
 }
 
 static void vAddWind(String &strJson) {
@@ -101,7 +39,7 @@ static void vAddWind(String &strJson) {
 
   const float fSpeedVolts = afVolts[k_u8ChannelWindSpeed];
   const float fSensorDirection = fReadSensorDirection(afVolts[k_u8ChannelWindDirection]);
-  vAddNumber(strJson, "speed", fWindSpeed(fSpeedVolts, g_stSettings));
+  vAddNumber(strJson, "speed", fWindSpeedFrom(fSpeedVolts, g_stSettings));
   vAddNumber(strJson, "rangeMin", g_stSettings.fWindVoltsMin);
   vAddNumber(strJson, "rangeMax", g_stSettings.fWindVoltsMax);
   vAddNumber(strJson, "rangeSpeed", g_stSettings.fWindSpeedMaxMps);
@@ -141,91 +79,33 @@ static void vAddRain(String &strJson) {
   vAddNumber(strJson, "factor", g_stSettings.fRainFactor);
 }
 
-static void vAddLog(String &strJson) {
-  static TRainEntry s_astEntries[CRainQueue::k_nBlockEntries]; // too large for the stack
-  const bool bAny = oRainLog().u32GetCount() > 0 && oRainLog().nPeek(s_astEntries) > 0;
-  vAddBool(strJson, "logReady", bRainLogReady());
-  vAddInteger(strJson, "logCount", static_cast<long>(oRainLog().u32GetCount()));
-  vAddInteger(strJson, "logOldest", bAny ? static_cast<long>(s_astEntries[0].u32EndEpoch) : 0);
-  vAddInteger(strJson, "logStatus", nLastLogStatus());
-}
-
-// Newest first: [start, duration in ms, result, status, 1 = rain log]
-static void vAddUploads(String &strJson) {
-  const TUploadLog &stLog = stUploadLog();
-  vAddInteger(strJson, "upTotal", static_cast<long>(stLog.u32Total));
-  vAddInteger(strJson, "upFailed", static_cast<long>(stLog.u32Failed));
-  vAddInteger(strJson, "upTimeouts", static_cast<long>(stLog.u32Timeouts));
-  vAddInteger(strJson, "upLongest", static_cast<long>(stLog.u32LongestMs));
-  String strList = "[";
-  for (uint32_t i = 0; const TUploadAttempt *pstAttempt = pstUploadLogGet(stLog, i); i++) {
-    char szItem[56];
-    snprintf(szItem, sizeof(szItem), "%s[%lu,%lu,%u,%d,%u]", i > 0 ? "," : "",
-             static_cast<unsigned long>(pstAttempt->u32Epoch),
-             static_cast<unsigned long>(pstAttempt->u32DurationMs),
-             static_cast<unsigned>(pstAttempt->eResult), pstAttempt->n16Status,
-             static_cast<unsigned>(pstAttempt->u8IsRainLog));
-    strList += szItem;
-  }
-  strList += "]";
-  vAddJson(strJson, "uploads", strList.c_str());
-}
-
 static void vHandleData() {
-  if (!bWebAuthorized()) {
-    return;
-  }
   String strJson = "{";
-  strJson.reserve(2048);
+  strJson.reserve(1024);
+  vAddText(strJson, "token", szWebToken());
   vAddInteger(strJson, "test", static_cast<long>(u32TestSecondsLeft()));
   vAddWind(strJson);
   vAddClimate(strJson);
   vAddRain(strJson);
-  vAddLog(strJson);
-  vAddUploads(strJson);
   strJson += "}";
-  s_pServer->sendHeader("Cache-Control", "no-store");
-  s_pServer->send(200, "application/json", strJson);
+  vWebSendJson(strJson);
 }
 
 // ---- Buttons ----
 
+// strExtra holds more JSON values, each starting with a comma.
 static void vReply(bool bOk, const String &strMessage, const String &strExtra = "") {
-  s_pServer->send(200, "application/json",
-                  String("{\"ok\":") + (bOk ? "true" : "false") + ",\"message\":\"" + strMessage +
-                      "\"" + strExtra + "}");
+  String strJson = "{";
+  vAddBool(strJson, "ok", bOk);
+  vAddText(strJson, "message", strMessage.c_str());
+  vWebSendJson(strJson + strExtra + "}");
 }
 
-static const char *szDeviceName(uint8_t u8Address) {
-  if (u8Address == g_stSettings.u32AddressAds1115) {
-    return "ADS1115";
-  }
-  if (u8Address == g_stSettings.u32AddressSht31) {
-    return "SHT31";
-  }
-  if (u8Address == g_stSettings.u32AddressBme280) {
-    return "BME280";
-  }
-  return u8Address == k_u8AddressRain ? "rain sensor" : "unknown";
-}
-
-static void vScan() {
-  const uint32_t u32StartMs = millis();
-  String strFound;
-  for (uint8_t u8Address = 0x08; u8Address < 0x78; u8Address++) {
-    if (bI2cProbe(u8Address)) {
-      char szDevice[32];
-      snprintf(szDevice, sizeof(szDevice), "%s0x%02X = %s", strFound.isEmpty() ? "" : ", ",
-               u8Address, szDeviceName(u8Address));
-      strFound += szDevice;
-    }
-    if (millis() - u32StartMs > k_u32ScanLimitMs) {
-      vReply(false, "The I2C bus does not respond properly. Check SDA, SCL and the power.");
-      return;
-    }
-  }
-  vReply(!strFound.isEmpty(), strFound.isEmpty() ? String("No device answered.")
-                                                 : "Found: " + strFound);
+static String strOldAndNew(const String &strOld, const String &strNew) {
+  String strJson = "{\"\":0"; // gives the first value its comma
+  vAddText(strJson, "old", strOld.c_str());
+  vAddText(strJson, "new", strNew.c_str());
+  return strJson.substring(5);
 }
 
 static bool bArgNumber(const char *szName, double dMin, double dMax, float &fValue) {
@@ -250,9 +130,11 @@ static void vPropose(const char *szKey, float fValue) {
   }
   char szOld[k_nSettingTextMax];
   vSettingToText(stInfo, g_stSettings, szOld, sizeof(szOld));
-  vReply(true, "Please confirm.",
-         String(",\"key\":\"") + szKey + "\",\"label\":\"" + stInfo.szLabel + "\",\"old\":\"" +
-             szOld + "\",\"new\":\"" + szNew + "\"");
+  String strJson = strOldAndNew(szOld, szNew);
+  vAddText(strJson, "key", stInfo.szKey);
+  vAddText(strJson, "label", stInfo.szLabel);
+  vAddText(strJson, "unit", stInfo.szUnit);
+  vReply(true, "Please confirm.", strJson);
 }
 
 static void vCalculateWind(const String &strWhat) {
@@ -314,23 +196,95 @@ static void vCalculateClimate(const String &strWhat) {
   }
 }
 
-static void vCalculateRain() {
-  float fMillilitres = 0.0f;
+// Ends the guided rain gauge test. Changes nothing, but may propose a new multiplier.
+static void vRainTestResult() {
+  const bool bWater = s_pServer->arg("how") == "water";
+  float fValue = 0.0f;
   float fFunnelCm2 = 0.0f;
-  float fFactor = 1.0f;
-  const TRainTest stTest = stRainGetTest();
   if (!bTestMode()) {
-    vReply(false, "Start test mode first, then pour the water.");
-  } else if (!bArgNumber("value", 1, 100000, fMillilitres) ||
-             !bArgNumber("area", 1, 10000, fFunnelCm2)) {
-    vReply(false, "Enter the millilitres and the funnel opening as numbers.");
-  } else if (!bWaterTestFactor(fWaterTestExpectedMm(fMillilitres, fFunnelCm2),
-                               stTest.fTestSensorMm, stTest.u32TestTips, fFactor)) {
-    vReply(false, String("Only ") + String(stTest.u32TestTips) +
-                      " tips so far. Pour more water: at least 20 tips are needed.");
-  } else {
-    vPropose("r_factor", fFactor);
+    vReply(false, "Test mode has ended. Please start the test again.");
+    return;
   }
+  if (!bArgNumber("value", 1, 100000, fValue) ||
+      (bWater && !bArgNumber("area", 1, 10000, fFunnelCm2))) {
+    vReply(false, bWater ? "Enter the millilitres and the funnel opening as numbers."
+                         : "Enter how many tips you made.");
+    return;
+  }
+  vRainSave(); // takes a last sample
+  const TRainTest stTest = stRainGetTest();
+  const bool bSensorOk = !g_stErrors.bRain;
+  const float fMeasuredMm = stTest.fTestSensorMm * g_stSettings.fRainFactor;
+  const float fExpectedMm = bWater ? fWaterTestExpectedMm(fValue, fFunnelCm2) : 0.0f;
+  const ERainTest eResult =
+      bWater ? eCheckWater(bSensorOk, fExpectedMm, fMeasuredMm, stTest.u32TestTips)
+             : eCheckTips(bSensorOk, static_cast<uint32_t>(lroundf(fValue)), stTest.u32TestTips);
+
+  char szNumbers[96];
+  if (bWater) {
+    snprintf(szNumbers, sizeof(szNumbers), "Expected %.1f mm, measured %.1f mm (%lu tips).",
+             static_cast<double>(fExpectedMm), static_cast<double>(fMeasuredMm),
+             static_cast<unsigned long>(stTest.u32TestTips));
+  } else {
+    snprintf(szNumbers, sizeof(szNumbers), "You made %ld tips, the station counted %lu.",
+             lroundf(fValue), static_cast<unsigned long>(stTest.u32TestTips));
+  }
+  const char *szAdvice = "";
+  switch (eResult) {
+  case ERainTest::Passed: break;
+  case ERainTest::NoSensor:
+    szAdvice = "The rain sensor does not respond. Check its cable and power.";
+    break;
+  case ERainTest::NoTips:
+    szAdvice = "The sensor responds, but counted nothing. Check that the bucket moves freely, "
+               "that its magnet is in place and that the gauge's cable is plugged in.";
+    break;
+  case ERainTest::TooFew:
+    szAdvice = bWater ? "Pour more slowly, and check that the funnel is clean, the gauge is level "
+                        "and the funnel opening is right."
+                      : "Tip all the way to each side, and check that the bucket moves freely.";
+    break;
+  case ERainTest::TooMany:
+    szAdvice = bWater ? "Check the millilitres and the funnel opening."
+                      : "The bucket may bounce. Tip it gently, and count each side as one tip.";
+    break;
+  }
+  String strJson;
+  vAddBool(strJson, "passed", eResult == ERainTest::Passed);
+  vAddText(strJson, "numbers", szNumbers);
+  float fFactor = 1.0f;
+  if (bWater && bSensorOk &&
+      bWaterTestFactor(fExpectedMm, stTest.fTestSensorMm, stTest.u32TestTips, fFactor)) {
+    TSettings stNew = g_stSettings;
+    char szNew[k_nSettingTextMax];
+    char szOld[k_nSettingTextMax];
+    const TSettingInfo &stInfo = *pstFindSetting("r_factor");
+    snprintf(szNew, sizeof(szNew), "%.3f", static_cast<double>(fFactor));
+    vSettingToText(stInfo, g_stSettings, szOld, sizeof(szOld));
+    if (bSettingFromText(stInfo, szNew, stNew)) { // not when it is far outside the usual range
+      vAddText(strJson, "factorOld", szOld);
+      vAddText(strJson, "factorNew", szNew);
+    }
+  }
+  vReply(true, szAdvice, strJson);
+}
+
+// "All" needs a word that nobody sends by accident.
+static void vRainReset() {
+  const String strWhat = s_pServer->arg("what");
+  if (bTestMode()) {
+    vReply(false, "End test mode first.");
+    return;
+  }
+  const bool bAll = strWhat == "all";
+  if ((!bAll && strWhat != "today") || (bAll && s_pServer->arg("confirm") != "RESET")) {
+    vReply(false, "Nothing was reset.");
+    return;
+  }
+  const char *szProblem = bAll ? szRainResetAll() : szRainResetToday();
+  vReply(szProblem == nullptr, szProblem != nullptr ? szProblem
+                               : bAll               ? "All rain data is reset."
+                                                    : "Today's rain is reset.");
 }
 
 static void vCalculate() {
@@ -339,8 +293,6 @@ static void vCalculate() {
     vCalculateWind(strWhat);
   } else if (strWhat == "temperature" || strWhat == "humidity" || strWhat == "pressure") {
     vCalculateClimate(strWhat);
-  } else if (strWhat == "rain") {
-    vCalculateRain();
   } else {
     vReply(false, "Unknown calibration.");
   }
@@ -358,7 +310,7 @@ static bool bStore(const TSettings &stNew) {
 
 // For example: 1-5 V = 0-30 m/s (now 12.3 km/h)
 static String strWindRange(const TSettings &stSettings, float fVolts) {
-  const float fSpeed = fWindSpeed(fVolts, stSettings);
+  const float fSpeed = fWindSpeedFrom(fVolts, stSettings);
   char szSpeed[24] = "no reading";
   if (isfinite(fSpeed)) {
     snprintf(szSpeed, sizeof(szSpeed), "now %.1f km/h", static_cast<double>(fSpeed));
@@ -384,8 +336,7 @@ static void vWindRange(bool bSave) {
     float fVolts = NAN;
     bReadAdcVolts(k_u8ChannelWindSpeed, fVolts);
     vReply(true, "Please confirm.",
-           ",\"old\":\"" + strWindRange(g_stSettings, fVolts) + "\",\"new\":\"" +
-               strWindRange(stNew, fVolts) + "\"");
+           strOldAndNew(strWindRange(g_stSettings, fVolts), strWindRange(stNew, fVolts)));
     return;
   }
   if (bStore(stNew)) {
@@ -397,7 +348,8 @@ static void vWindRange(bool bSave) {
 // Saves one calibration value and uses it at once.
 static void vApply() {
   static const char *const k_aszKeys[] = {"w_vmin",   "d_offset", "t_offset",
-                                          "h_offset", "p_offset", "r_factor"};
+                                          "h_offset", "p_offset", "r_factor",
+                                          "a_ads",    "a_sht",    "a_bme"};
   const String strKey = s_pServer->arg("key");
   bool bAllowed = false;
   for (const char *szKey : k_aszKeys) {
@@ -416,14 +368,18 @@ static void vApply() {
   if (!bStore(stNew)) {
     return;
   }
+  if (strKey.startsWith("a_")) {
+    vSensorsRestart();
+    vReply(true, g_stErrors.bAds1115 || g_stErrors.bSht31 || g_stErrors.bBme280
+                     ? "Saved, but at least one sensor does not respond."
+                     : "Saved and in use.");
+    return;
+  }
   vSensorsRefresh();
   vReply(true, "Saved and in use.");
 }
 
 static void vHandleAction() {
-  if (!bWebAuthorized()) {
-    return;
-  }
   if (!bWebTokenValid()) {
     vReply(false, "This page is out of date. Please reload it.");
     return;
@@ -440,11 +396,16 @@ static void vHandleAction() {
     vReply(true, g_stErrors.bAny() ? "Checked: at least one sensor has an error."
                                    : "Checked: all sensors respond.");
   } else if (strDo == "scan") {
-    vScan();
+    vI2cScanStart();
+    vReply(true, "Scanning.");
   } else if (strDo == "rain_restart") {
     vRainRestartSensor();
     vReply(!g_stErrors.bRain, g_stErrors.bRain ? "The rain sensor does not respond."
                                                : "The rain sensor restarted.");
+  } else if (strDo == "rain_result") {
+    vRainTestResult();
+  } else if (strDo == "rain_reset") {
+    vRainReset();
   } else if (strDo == "zero_start") {
     if (bTestMode()) {
       vWindZeroStart();
@@ -463,9 +424,18 @@ static void vHandleAction() {
   }
 }
 
+static void vHandleDevices() {
+  String strJson = "{";
+  vAddText(strJson, "token", szWebToken());
+  vI2cScanAddJson(strJson);
+  vWebSendJson(strJson + "}");
+}
+
 void vWebDebugBegin(WebServer &oServer) {
   s_pServer = &oServer;
-  oServer.on("/debug", HTTP_GET, vHandlePage);
-  oServer.on("/debug/data", HTTP_GET, vHandleData);
-  oServer.on("/debug/action", HTTP_POST, vHandleAction);
+  vWebOnAdminPage("/debug");
+  vWebOnAdminPage("/devices");
+  vWebOnAdminData("/debug/data", vHandleData);
+  vWebOnAdminData("/api/devices", vHandleDevices);
+  vWebOnAdminAction("/debug/action", vHandleAction);
 }

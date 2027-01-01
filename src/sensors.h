@@ -14,6 +14,8 @@ bool bReadAdcVolts(uint8_t u8Channel, float &fVolts);
 
 // Checks the sensors now instead of waiting for the next check.
 void vSensorsRecheck();
+// Starts all sensors again, after an address was changed.
+void vSensorsRestart();
 // Reads temperature, humidity and pressure again soon, after a calibration.
 void vSensorsRefresh();
 

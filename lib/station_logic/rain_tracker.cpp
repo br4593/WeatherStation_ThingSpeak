@@ -159,6 +159,40 @@ void CRainTracker::vBook(uint32_t u32Units) {
   m_stHistory.au32Slots[m_stHistory.u32LastSlot % k_nRainSlots] += u32Units;
 }
 
+static void vSubtract(uint32_t &u32Total, uint32_t u32Units) {
+  u32Total -= u32Units < u32Total ? u32Units : u32Total; // never below zero
+}
+
+bool CRainTracker::bResetToday(const TLocalTime &stTime) {
+  if (!m_bTimeKnown) {
+    return false;
+  }
+  const uint32_t u32Units = m_stState.u32Today;
+  m_stState.u32Today = 0;
+  m_stState.u32Period = 0;
+  vSubtract(m_stState.u32Week, u32Units);
+  vSubtract(m_stState.u32Month, u32Units);
+  vSubtract(m_stState.u32Year, u32Units);
+  if (m_eUpload == ERainUpload::SinceLastUpload) {
+    vSubtract(m_stState.u32ToUpload, u32Units);
+  }
+  const uint32_t u32Midnight = (stTime.u32Epoch - stTime.u32MinuteOfDay * 60) / k_u32SlotSeconds;
+  for (size_t i = 0; i < k_nRainSlots && m_stHistory.u32LastSlot - i >= u32Midnight; i++) {
+    m_stHistory.au32Slots[(m_stHistory.u32LastSlot - i) % k_nRainSlots] = 0;
+  }
+  return true;
+}
+
+void CRainTracker::vResetAll() {
+  const TRainState stOld = m_stState;
+  m_stState = {};
+  m_stState.u32LastCounter = stOld.u32LastCounter; // or the sensor's whole count is added again
+  m_stState.n32Day = stOld.n32Day;
+  m_stState.u32PeriodStart = stOld.u32PeriodStart;
+  m_stState.u32PeriodEnd = stOld.u32PeriodEnd;
+  memset(m_stHistory.au32Slots, 0, sizeof(m_stHistory.au32Slots));
+}
+
 uint32_t CRainTracker::u32GetLastMinutes(uint32_t u32Minutes) const {
   uint32_t u32Slots = u32Minutes / 5;
   if (u32Slots > k_nRainSlots) {
@@ -169,6 +203,13 @@ uint32_t CRainTracker::u32GetLastMinutes(uint32_t u32Minutes) const {
     u32Sum += m_stHistory.au32Slots[(m_stHistory.u32LastSlot + k_nRainSlots - i) % k_nRainSlots];
   }
   return u32Sum;
+}
+
+uint32_t CRainTracker::u32GetSlot(uint32_t u32Slot) const {
+  const uint32_t u32Last = m_stHistory.u32LastSlot;
+  return u32Slot <= u32Last && u32Last - u32Slot < k_nRainSlots
+             ? m_stHistory.au32Slots[u32Slot % k_nRainSlots]
+             : 0;
 }
 
 bool CRainTracker::bGetUpload(uint32_t &u32Units) const {

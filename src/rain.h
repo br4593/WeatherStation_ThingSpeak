@@ -32,7 +32,11 @@ void vRainOnUploaded(uint32_t u32Units);
 void vRainSetMonthTotal(float fMm, float fFactor);
 void vRainSetYearTotal(float fMm, float fFactor);
 
-// For the /sensors page, in mm
+// Removes measured rain for good. Both return nullptr, or a text that tells what went wrong.
+const char *szRainResetToday(); // also from this week, month and year
+const char *szRainResetAll();   // every total, and what waits for its upload
+
+// For the web pages, in mm
 struct TRainReport {
   bool bTimeKnown; // the totals wait until the time is known
   float fLastHour;
@@ -49,6 +53,7 @@ struct TRainReport {
   float fLastPeriod;
 };
 TRainReport stRainGetReport();
+float fRainInStep(uint32_t u32Step); // mm in a 10-minute step since 1970, for the history
 String strRainFirmwareVersion();
 float fRainSensorHours();
 

@@ -6,6 +6,7 @@
 #include <rain_tracker.h>
 
 #include "config.h"
+#include "history_log.h"
 #include "i2c_bus.h"
 #include "local_clock.h"
 #include "rain_log.h"
@@ -168,6 +169,7 @@ static void vSample() {
       s_oTracker.vAddCounter(u32Counter);
     }
     s_u32Counter = u32Counter;
+    vMarkMeasured(g_stReadings.oRainTime);
   }
   uint32_t u32Tips = 0;
   if (!g_stErrors.bRain && bReadCounter(I2C_REG_RAW_DATA, u32Tips)) {
@@ -236,6 +238,37 @@ void vRainSetYearTotal(float fMm, float fFactor) {
   s_oTracker.vSetYearTotal(static_cast<uint32_t>(lroundf(fMm / fFactor * k_fRainUnitsPerMm)));
 }
 
+// Saves at once, so that a power cut does not bring the old totals back.
+static const char *szStoreReset() {
+  vStore();
+  const bool bStored =
+      memcmp(&s_oTracker.stGetState(), &s_stSavedState, sizeof(s_stSavedState)) == 0 &&
+      memcmp(s_oTracker.stGetHistory().au32Slots, s_stSavedHistory.au32Slots,
+             sizeof(s_stSavedHistory.au32Slots)) == 0;
+  return bStored ? nullptr : "The totals are reset, but could not be stored. Please try again.";
+}
+
+const char *szRainResetToday() {
+  vSample(); // what fell until now belongs to the old totals
+  TLocalTime stTime;
+  if (!bGetLocalTime(stTime) || !s_oTracker.bResetToday(stTime)) {
+    return "The station does not know the time yet, so it cannot tell which rain is today's.";
+  }
+  vHistoryLogClearRain(stTime.u32Epoch - stTime.u32MinuteOfDay * 60);
+  return szStoreReset();
+}
+
+const char *szRainResetAll() {
+  vSample();
+  s_oTracker.vResetAll();
+  vHistoryLogClearRain(0);
+  const bool bCleared = oRainLog().bClear();
+  const char *szProblem = szStoreReset();
+  return szProblem != nullptr ? szProblem
+         : bCleared           ? nullptr
+                              : "The totals are reset, but some rain still waits for its upload.";
+}
+
 TRainReport stRainGetReport() {
   const TRainState &stState = s_oTracker.stGetState();
   TRainReport stReport;
@@ -253,6 +286,10 @@ TRainReport stRainGetReport() {
   stReport.fPeriod = fToMm(stState.u32Period);
   stReport.fLastPeriod = fToMm(stState.u32LastPeriod);
   return stReport;
+}
+
+float fRainInStep(uint32_t u32Step) {
+  return fToMm(s_oTracker.u32GetSlot(u32Step * 2) + s_oTracker.u32GetSlot(u32Step * 2 + 1));
 }
 
 String strRainFirmwareVersion() { return s_oSensor.getFirmwareVersion(); }

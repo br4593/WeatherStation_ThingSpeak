@@ -49,3 +49,13 @@ String strLocalTime() {
   strftime(szBuffer, sizeof(szBuffer), "%Y-%m-%d %H:%M:%S %Z", &stTime);
   return szBuffer;
 }
+
+static uint32_t u32NowEpoch() {
+  TLocalTime stNow;
+  return bGetLocalTime(stNow) ? stNow.u32Epoch : 0;
+}
+
+void vMarkMeasured(CMeasureTime &oTime) { oTime.vMark(millis(), u32NowEpoch()); }
+uint32_t u32MeasuredEpoch(CMeasureTime &oTime) {
+  return oTime.u32GetEpoch(millis(), u32NowEpoch());
+}

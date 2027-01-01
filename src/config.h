@@ -38,6 +38,7 @@ constexpr uint32_t k_u32RainTestSampleMs = 1 * k_u32SecondMs; // in test mode
 constexpr uint32_t k_u32NtpRetryMs = 1 * k_u32MinuteMs;
 constexpr uint32_t k_u32SerialReportMs = 1 * k_u32MinuteMs;
 
+constexpr uint32_t k_u32WifiSignalMs = 10 * k_u32SecondMs;
 constexpr uint32_t k_u32WifiReconnectMs = 30 * k_u32SecondMs;
 constexpr uint32_t k_u32ConnectTimeoutS = 30; // must stay below the watchdog timeout
 constexpr uint32_t k_u32PortalTimeoutS = 180;

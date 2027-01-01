@@ -66,6 +66,15 @@ bool CRainQueue::bRemoveOldest() {
   return true;
 }
 
+bool CRainQueue::bClear() {
+  while (m_u32First != m_u32Next) {
+    if (!bRemoveOldest()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 size_t nRainEntryToJson(const TRainEntry &stEntry, uint32_t u32Field, float fFactor, char *szText,
                         size_t nSize) {
   const time_t nTime = static_cast<time_t>(stEntry.u32EndEpoch);

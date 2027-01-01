@@ -2,6 +2,7 @@
 #define STATION_H
 
 #include <Arduino.h>
+#include <measure_time.h>
 
 // Latest values. NAN means "no valid reading".
 struct TReadings {
@@ -13,6 +14,11 @@ struct TReadings {
   float fWindSpeedVolts = NAN;
   float fWindDirectionVolts = NAN;
   float fRainTodayMm = NAN;
+  // The last successful measurements
+  CMeasureTime oClimateTime;
+  CMeasureTime oPressureTime;
+  CMeasureTime oWindTime;
+  CMeasureTime oRainTime;
 };
 
 struct TSensorErrors {
@@ -38,7 +44,7 @@ void vWatchdogFeed();
 // unconfirmed, so that the ESP32 goes back to the previous version.
 void vRestartStation(const char *szReason, bool bFirmwareOk = true);
 
-// Why the last restart happened, for the log and the /sensors page.
+// Why the last restart happened, for the log and the /system page.
 void vRecordRestartReason();
 const char *szRestartReason();
 

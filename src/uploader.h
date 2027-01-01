@@ -13,7 +13,7 @@ void vUploadMarkClimate();
 void vUploadMarkWind();
 void vUploadMarkRain();
 
-// For the /sensors page
+// For the web pages
 bool bUploadConfigured();         // channel and write key are set
 int nLastUploadStatus();         // 200 = success, 0 = nothing sent yet
 int nLastLogStatus();            // HTTP status of the last rain log upload, 0 = none

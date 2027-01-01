@@ -1,6 +1,8 @@
 #include <Arduino.h>
 
 #include "config.h"
+#include "history_log.h"
+#include "i2c_scan.h"
 #include "leds.h"
 #include "local_clock.h"
 #include "network.h"
@@ -11,6 +13,7 @@
 #include "station.h"
 #include "test_mode.h"
 #include "uploader.h"
+#include "version.h"
 #include "web.h"
 #include "wind.h"
 
@@ -24,7 +27,7 @@ static void vPrintReport() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("Booting");
+  Serial.printf("Bar's Weather Station %s (%s)\n", k_szVersion, k_szBuild);
   vRecordRestartReason();
 
   vWatchdogBegin();
@@ -32,6 +35,7 @@ void setup() {
   vLedsBegin();
   vClockSetTimezone();
   vRainLogBegin();
+  vHistoryLogBegin();
   vRainBegin(); // powers the rain sensor, which shares the I2C bus
   vSensorsBegin();
   vNetworkBegin();
@@ -52,6 +56,8 @@ void loop() {
   vSensorsUpdate();
   vWindUpdate();
   vRainUpdate();
+  vHistoryLogUpdate();
+  vI2cScanUpdate();
   vUploaderUpdate();
   vSetRedLed(g_stErrors.bAny() ? ELedMode::Blink : ELedMode::On);
 

@@ -1,16 +1,24 @@
 #include <algorithm>
+#include <api_text.h>
 #include <calibration.h>
+#include <history.h>
+#include <i2c_devices.h>
 #include <initializer_list>
 #include <map>
+#include <measure_time.h>
 #include <math.h>
 #include <rain_queue.h>
 #include <rain_tracker.h>
+#include <json_text.h>
+#include <session.h>
 #include <settings_schema.h>
 #include <station_logic.h>
+#include <stdio.h>
 #include <string.h>
 #include <unity.h>
 #include <upload_log.h>
 #include <vector>
+#include <wifi_signal.h>
 
 void setUp() {}
 void tearDown() {}
@@ -405,6 +413,259 @@ static void test_wind_range_changes_as_a_whole() {
   }
 }
 
+static void test_settings_problems_name_the_field() {
+  TSettings stSettings;
+  const char *szKey = nullptr;
+  TEST_ASSERT_NULL(szSettingsConflict(stSettings, &szKey));
+  TEST_ASSERT_NULL(szKey);
+  stSettings.u32FieldRain = 4;
+  TEST_ASSERT_NOT_NULL(szSettingsConflict(stSettings, &szKey));
+  TEST_ASSERT_EQUAL_STRING("f_rain", szKey);
+  stSettings.fWindVoltsMax = 0.2f;
+  TEST_ASSERT_NOT_NULL(szSettingsConflict(stSettings, &szKey));
+  TEST_ASSERT_EQUAL_STRING("w_vmax", szKey);
+
+  char szText[64];
+  vSettingProblem(stFind("w_vmax"), szText, sizeof(szText));
+  TEST_ASSERT_EQUAL_STRING("Enter a number from 0.5 to 6.", szText);
+  vSettingProblem(stFind("ts_channel"), szText, sizeof(szText));
+  TEST_ASSERT_EQUAL_STRING("Enter a whole number from 0 to 4294967295.", szText);
+  vSettingProblem(stFind("web_pass"), szText, sizeof(szText));
+  TEST_ASSERT_EQUAL_STRING("Use 8 to 63 characters.", szText);
+}
+
+static void test_unit_settings() {
+  TSettings stSettings;
+  TEST_ASSERT_TRUE(bSettingFromText(stFind("u_wind"), "3", stSettings));
+  TEST_ASSERT_EQUAL_UINT32(3, stSettings.u32UnitWind);
+  TEST_ASSERT_FALSE(bSettingFromText(stFind("u_wind"), "4", stSettings));
+  TEST_ASSERT_FALSE(bSettingFromText(stFind("u_temp"), "2", stSettings));
+  for (size_t i = 0; i < k_nSettingCount; i++) { // every choice needs a name
+    const TSettingInfo &stInfo = k_astSettings[i];
+    TEST_ASSERT_NOT_NULL(stInfo.szUnit);
+    TEST_ASSERT_NOT_NULL(stInfo.szNote);
+    if (stInfo.eType == ESettingType::Choice) {
+      int nNames = 1;
+      for (const char *szChar = stInfo.szChoices; *szChar != '\0'; szChar++) {
+        nNames += *szChar == '|';
+      }
+      TEST_ASSERT_EQUAL_INT_MESSAGE(static_cast<int>(stInfo.dMax) + 1, nNames, stInfo.szKey);
+    }
+  }
+}
+
+static void test_json_escape() {
+  char szOut[32];
+  vJsonEscape("My \"net\" \\ \n", szOut, sizeof(szOut));
+  TEST_ASSERT_EQUAL_STRING("My \\\"net\\\" \\\\ \\u000a", szOut);
+  char szShort[4];
+  vJsonEscape("ab\"c", szShort, sizeof(szShort));
+  TEST_ASSERT_EQUAL_STRING("ab", szShort); // the escape does not fit and is not cut in half
+}
+
+static const char k_szIdA[] = "0123456789abcdef0123456789abcdef";
+static const char k_szIdB[] = "fedcba9876543210fedcba9876543210";
+
+static void test_session_ends_without_activity() {
+  const uint32_t u32Idle = CSessions::k_u32IdleMs;
+  CSessions oSessions;
+  TEST_ASSERT_EQUAL_UINT32(15 * 60 * 1000, u32Idle);
+  TEST_ASSERT_FALSE(oSessions.bCheck("", 0, true)); // a free place is not a login
+  TEST_ASSERT_FALSE(oSessions.bCheck(k_szIdA, 0, true));
+  oSessions.vOpen(k_szIdA, 1000);
+  TEST_ASSERT_TRUE(oSessions.bCheck(k_szIdA, 1000 + u32Idle - 1, false)); // refreshing pages
+  TEST_ASSERT_FALSE(oSessions.bCheck(k_szIdA, 1000 + u32Idle, false));    // do not extend it
+  TEST_ASSERT_FALSE(oSessions.bCheck(k_szIdA, 1001, true));               // and it stays ended
+
+  oSessions.vOpen(k_szIdA, 0);
+  TEST_ASSERT_TRUE(oSessions.bCheck(k_szIdA, u32Idle - 1000, true));
+  TEST_ASSERT_TRUE(oSessions.bCheck(k_szIdA, 2 * u32Idle - 2000, false));
+  TEST_ASSERT_EQUAL_UINT32(60, oSessions.u32GetSecondsLeft(k_szIdA, 2 * u32Idle - 61000));
+  oSessions.vClose(k_szIdA);
+  TEST_ASSERT_FALSE(oSessions.bCheck(k_szIdA, u32Idle, false));
+}
+
+static void test_session_places_and_rollover() {
+  CSessions oSessions;
+  char szId[] = "0123456789abcdef0123456789abcde0";
+  for (char c = '0'; c < '5'; c++) { // one more than there are places
+    szId[31] = c;
+    oSessions.vOpen(szId, c - '0');
+  }
+  szId[31] = '0';
+  TEST_ASSERT_FALSE(oSessions.bCheck(szId, 10, false)); // the longest unused one made room
+  szId[31] = '4';
+  TEST_ASSERT_TRUE(oSessions.bCheck(szId, 10, false));
+
+  CSessions oRollover;
+  oRollover.vOpen(k_szIdB, UINT32_MAX - 5);
+  TEST_ASSERT_TRUE(oRollover.bCheck(k_szIdB, 100, false));
+}
+
+static void test_login_guard() {
+  CLoginGuard oGuard;
+  for (int i = 0; i < 4; i++) {
+    oGuard.vOnFailure(i);
+  }
+  TEST_ASSERT_FALSE(oGuard.bIsBlocked(10));
+  oGuard.vOnFailure(10);
+  TEST_ASSERT_TRUE(oGuard.bIsBlocked(11));
+  TEST_ASSERT_TRUE(oGuard.bIsBlocked(10 + CLoginGuard::k_u32BlockMs - 1));
+  TEST_ASSERT_FALSE(oGuard.bIsBlocked(10 + CLoginGuard::k_u32BlockMs));
+
+  TEST_ASSERT_TRUE(bSecretEquals("secret", "secret"));
+  TEST_ASSERT_FALSE(bSecretEquals("secret", "secre"));
+  TEST_ASSERT_FALSE(bSecretEquals("secret", "secret1"));
+  TEST_ASSERT_FALSE(bSecretEquals("secret", ""));
+}
+
+static void test_cookie() {
+  char szValue[8] = "";
+  TEST_ASSERT_TRUE(bCookieGet("a=1; session=abc; b=2", "session", szValue, sizeof(szValue)));
+  TEST_ASSERT_EQUAL_STRING("abc", szValue);
+  TEST_ASSERT_FALSE(bCookieGet("xsession=abc", "session", szValue, sizeof(szValue)));
+  TEST_ASSERT_FALSE(bCookieGet("session", "session", szValue, sizeof(szValue)));
+  TEST_ASSERT_FALSE(bCookieGet("session=12345678", "session", szValue, sizeof(szValue)));
+  TEST_ASSERT_FALSE(bCookieGet("", "session", szValue, sizeof(szValue)));
+}
+
+static void test_history() {
+  static THistory s_stHistory;
+  memset(&s_stHistory, 0x5A, sizeof(s_stHistory)); // as after a power cut
+  vHistoryBegin(s_stHistory);
+  TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, 0, EHistory::Rain)));
+
+  const uint32_t u32First = 3000000;
+  const float afValues[k_nHistoryValues] = {-3.25f, 60.0f, NAN, 12.3f, 25.0f, 315.0f, 0.28f};
+  vHistoryAdd(s_stHistory, u32First, afValues);
+  vHistoryAdd(s_stHistory, u32First + 3, afValues);
+  vHistoryBegin(s_stHistory); // a restart keeps it
+  TEST_ASSERT_FLOAT_WITHIN(0.06f, -3.25f, fHistoryGet(s_stHistory, u32First, EHistory::Temperature));
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.28f, fHistoryGet(s_stHistory, u32First, EHistory::Rain));
+  TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, u32First, EHistory::Pressure)));
+  TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, u32First + 1, EHistory::Rain))); // a gap, not 0
+  TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, u32First + 4, EHistory::Rain)));
+
+  const float afOther[k_nHistoryValues] = {9, 9, 9, 9, 9, 9, 9};
+  vHistoryAdd(s_stHistory, u32First + 2, afOther); // the clock went back a little
+  TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, u32First + 2, EHistory::Wind)));
+  vHistoryAdd(s_stHistory, u32First + k_nHistoryPoints, afOther);
+  TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, u32First, EHistory::Wind))); // older than 24 h
+  TEST_ASSERT_FLOAT_WITHIN(0.06f, 12.3f, fHistoryGet(s_stHistory, u32First + 3, EHistory::Wind));
+  vHistoryAdd(s_stHistory, u32First + 1000, afOther);
+  TEST_ASSERT_TRUE(
+      isnan(fHistoryGet(s_stHistory, u32First + k_nHistoryPoints, EHistory::Wind)));
+  s_stHistory.an16Points[0][0]++; // damaged
+  vHistoryBegin(s_stHistory);
+  TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, u32First + 1000, EHistory::Wind)));
+}
+
+static void test_i2c_devices() {
+  TEST_ASSERT_EQUAL_STRING("a_bme", stI2cIdentify(0x77, 0x60).szSetting);
+  const TI2cDevice stBmp280 = stI2cIdentify(0x76, 0x58);
+  TEST_ASSERT_FALSE(stBmp280.bSupported);
+  TEST_ASSERT_TRUE(stBmp280.bCertain);
+  TEST_ASSERT_NULL(stBmp280.szSetting);
+  TEST_ASSERT_FALSE(stI2cIdentify(0x76, -1).bSupported);
+  TEST_ASSERT_EQUAL_STRING("a_ads", stI2cIdentify(0x4B, -1).szSetting);
+  TEST_ASSERT_TRUE(stI2cIdentify(0x1D, -1).bSupported);
+  TEST_ASSERT_EQUAL_STRING("Unknown device", stI2cIdentify(0x0A, -1).szName);
+  for (int i = k_u8I2cFirst; i <= k_u8I2cLast; i++) { // each address must fit its setting
+    const TI2cDevice stDevice = stI2cIdentify(static_cast<uint8_t>(i), 0x60);
+    if (stDevice.szSetting != nullptr) {
+      TSettings stSettings;
+      char szAddress[8];
+      snprintf(szAddress, sizeof(szAddress), "0x%02X", i);
+      TEST_ASSERT_TRUE(bSettingFromText(stFind(stDevice.szSetting), szAddress, stSettings));
+    }
+  }
+}
+
+static void test_measure_time() {
+  CMeasureTime oTime;
+  TEST_ASSERT_EQUAL_UINT32(0, oTime.u32GetEpoch(1000, 1800000000)); // never measured
+  oTime.vMark(UINT32_MAX - 4999, 0); // before the clock was set, and millis() wraps around
+  TEST_ASSERT_EQUAL_UINT32(0, oTime.u32GetEpoch(1000, 0));
+  TEST_ASSERT_EQUAL_UINT32(1800000000 - 30, oTime.u32GetEpoch(25000, 1800000000));
+  TEST_ASSERT_EQUAL_UINT32(1800000000 - 30, oTime.u32GetEpoch(99999, 1800000076)); // stays
+  oTime.vMark(100000, 1800000100);
+  TEST_ASSERT_EQUAL_UINT32(1800000100, oTime.u32GetEpoch(900000, 1800000900));
+}
+
+static void test_api_text() {
+  TApiData stData = {};
+  stData.szTime = "2027-02-18T14:32:05+02:00";
+  stData.szVersion = "1.4.0";
+  stData.szClimateTime = stData.szWindTime = stData.szRainTime = "2027-02-18T14:30:00+02:00";
+  stData.szPressureTime = "";
+  stData.fTemperatureC = 13.14f;
+  stData.fPressureHpa = NAN;
+  stData.fToday = 4.2f;
+  stData.nUploadAgeS = -1;
+  char szText[k_nApiTextMax];
+  vApiReadings(stData, szText, sizeof(szText));
+  TEST_ASSERT_NOT_NULL(strstr(szText, "{\"time\":\"2027-02-18T14:32:05+02:00\",\"temperature_c\":13.14,"));
+  TEST_ASSERT_NOT_NULL(strstr(szText, "\"pressure_hpa\":null,"));
+  TEST_ASSERT_NOT_NULL(strstr(
+      szText, "\"temperature_humidity_measured_at\":\"2027-02-18T14:30:00+02:00\","
+              "\"pressure_measured_at\":null,\"wind_measured_at\":\"2027"));
+  vApiStatus(stData, szText, sizeof(szText));
+  TEST_ASSERT_NOT_NULL(strstr(szText, "\"last_upload_age_s\":null}"));
+
+  // The longest possible answer must fit.
+  stData.szPressureTime = stData.szTime;
+  float *const apfValues[] = {&stData.fTemperatureC, &stData.fHumidityPct, &stData.fPressureHpa,
+                              &stData.fWindSpeedKmh, &stData.fWindDirectionDeg, &stData.fVpdKpa,
+                              &stData.fHeatIndexC,   &stData.fLastHour,    &stData.fLastDay,
+                              &stData.fToday,        &stData.fYesterday,   &stData.fWeek,
+                              &stData.fLastWeek,     &stData.fMonth,       &stData.fLastMonth,
+                              &stData.fYear,         &stData.fLastYear};
+  for (float *pfValue : apfValues) {
+    *pfValue = -12345.678f;
+  }
+  stData.nUploadAgeS = 2000000000;
+  vApiAll(stData, szText, sizeof(szText));
+  TEST_ASSERT_TRUE(strlen(szText) + 1 < sizeof(szText));
+  TEST_ASSERT_EQUAL_STRING("}}", szText + strlen(szText) - 2);
+  stData.szTime = "";
+  vApiRain(stData, szText, sizeof(szText));
+  TEST_ASSERT_NOT_NULL(strstr(szText, "{\"time\":null,"));
+}
+
+static void test_wifi_signal() {
+  const struct {
+    int nDbm;
+    int nLevel;
+  } astCases[] = {{-40, 4}, {-60, 4}, {-61, 3}, {-67, 3}, {-68, 2}, {-75, 2}, {-76, 1}, {-90, 1}};
+  for (const auto &stCase : astCases) {
+    CWifiSignal oSignal;
+    oSignal.vAdd(stCase.nDbm);
+    TEST_ASSERT_EQUAL_INT(stCase.nLevel, oSignal.u8GetLevel());
+  }
+  CWifiSignal oSignal;
+  oSignal.vAdd(0); // a failed reading
+  TEST_ASSERT_EQUAL_INT(0, oSignal.u8GetLevel());
+  TEST_ASSERT_EQUAL_INT(0, oSignal.nGetWeakest());
+  for (int i = 0; i < 40; i++) { // around a limit
+    oSignal.vAdd(i % 2 ? -62 : -59);
+    TEST_ASSERT_EQUAL_INT(4, i == 0 ? 4 : oSignal.u8GetLevel());
+  }
+  oSignal.vAdd(-90); // one bad reading
+  TEST_ASSERT_TRUE(oSignal.u8GetLevel() >= 2);
+  for (int i = 0; i < 20; i++) {
+    oSignal.vAdd(-85);
+  }
+  TEST_ASSERT_EQUAL_INT(1, oSignal.u8GetLevel());
+  TEST_ASSERT_EQUAL_INT(-85, oSignal.nGetDbm());
+  oSignal.vDisconnected();
+  TEST_ASSERT_EQUAL_INT(0, oSignal.u8GetLevel());
+  TEST_ASSERT_EQUAL_INT(0, oSignal.nGetDbm());
+  oSignal.vAdd(-50); // no trace of the old average
+  TEST_ASSERT_EQUAL_INT(4, oSignal.u8GetLevel());
+  TEST_ASSERT_EQUAL_INT(-90, oSignal.nGetWeakest());
+  TEST_ASSERT_EQUAL_INT(-50, oSignal.nGetStrongest());
+}
+
 static void test_wifi_details() {
   TEST_ASSERT_TRUE(bWifiDetailsValid("home", "12345678"));
   TEST_ASSERT_TRUE(bWifiDetailsValid("cafe", ""));
@@ -682,6 +943,133 @@ static void test_rain_queue_full_and_damaged() {
   TEST_ASSERT_TRUE(oStorage.oBlocks.empty());
 }
 
+static void test_rain_reset_today() {
+  CRainTracker oRain;
+  oRain.vConfigure(0, 60, ERainUpload::SinceLastUpload);
+  oRain.vAddCounter(500);
+  TLocalTime stNow = stAt(2027, 1, 6, 23, 30);
+  TEST_ASSERT_FALSE(oRain.bResetToday(stNow)); // the time is not known
+  oRain.bSetTime(stNow);
+  oRain.vAddCounter(1000);
+  stNow = stAt(2027, 1, 7, 0, 20);
+  oRain.bSetTime(stNow);
+  oRain.vAddCounter(4000); // not rain
+  oRain.vSetMonthTotal(2000); // corrected by hand to less than today
+  TEST_ASSERT_TRUE(oRain.bResetToday(stNow));
+  const TRainState &stState = oRain.stGetState();
+  TEST_ASSERT_EQUAL_UINT32(0, stState.u32Today);
+  TEST_ASSERT_EQUAL_UINT32(0, stState.u32Period);
+  TEST_ASSERT_EQUAL_UINT32(1000, stState.u32Yesterday);
+  TEST_ASSERT_EQUAL_UINT32(1000, stState.u32Week);
+  TEST_ASSERT_EQUAL_UINT32(0, stState.u32Month); // not below zero
+  TEST_ASSERT_EQUAL_UINT32(1000, stState.u32Year);
+  TEST_ASSERT_EQUAL_UINT32(1000, stState.u32ToUpload);
+  TEST_ASSERT_EQUAL_UINT32(1000, oRain.u32GetLastMinutes(60)); // before midnight
+
+  CRainTracker oAfter; // a restart does not bring it back
+  oAfter.vRestore(stState);
+  oAfter.vRestore(oRain.stGetHistory());
+  oAfter.bSetTime(stNow);
+  oAfter.vAddCounter(4000);
+  oAfter.vAddCounter(4300);
+  TEST_ASSERT_EQUAL_UINT32(300, oAfter.stGetState().u32Today);
+}
+
+static void test_rain_reset_today_keeps_finished_period() {
+  CRainTracker oRain;
+  oRain.vConfigure(0, 60, ERainUpload::PerPeriod);
+  oRain.bSetTime(stAt(2027, 1, 6, 12, 30));
+  oRain.vAddCounter(700);
+  const TLocalTime stNow = stAt(2027, 1, 6, 13, 1);
+  TEST_ASSERT_TRUE(oRain.bSetTime(stNow));
+  oRain.vAddCounter(900);
+  oRain.bResetToday(stNow);
+  TRainEntry stEntry = {};
+  TEST_ASSERT_TRUE(oRain.bGetFinished(stEntry));
+  TEST_ASSERT_EQUAL_UINT32(700, stEntry.u32Units);
+  TEST_ASSERT_EQUAL_UINT32(0, oRain.stGetState().u32Period);
+
+  oRain.vResetAll();
+  TEST_ASSERT_FALSE(oRain.bGetFinished(stEntry));
+  oRain.vAddCounter(1000);
+  TEST_ASSERT_TRUE(oRain.bSetTime(stAt(2027, 1, 6, 14, 0))); // the running period goes on
+  TEST_ASSERT_TRUE(oRain.bGetFinished(stEntry));
+  TEST_ASSERT_EQUAL_UINT32(100, stEntry.u32Units);
+}
+
+static void test_rain_reset_all() {
+  CRainTracker oRain;
+  oRain.vAddCounter(500);
+  oRain.vResetAll(); // also before the time is known
+  TEST_ASSERT_EQUAL_UINT32(0, oRain.stGetState().u32Undated);
+  oRain.bSetTime(stAt(2026, 12, 31));
+  oRain.vAddCounter(1500);
+  oRain.bSetTime(stAt(2027, 1, 1));
+  oRain.vAddCounter(2500);
+  oRain.vResetAll();
+  oRain.vAddCounter(2500); // the sensor's count does not come back
+  const TRainState &stState = oRain.stGetState();
+  for (uint32_t u32Total : {stState.u32Today, stState.u32Week, stState.u32Month, stState.u32Year,
+                            stState.u32Yesterday, stState.u32LastWeek, stState.u32LastMonth,
+                            stState.u32LastYear, stState.u32Period, stState.u32LastPeriod,
+                            stState.u32ToUpload, oRain.u32GetLastMinutes(1440)}) {
+    TEST_ASSERT_EQUAL_UINT32(0, u32Total);
+  }
+  oRain.vAddCounter(2800);
+  oRain.bSetTime(stAt(2027, 1, 2));
+  TEST_ASSERT_EQUAL_UINT32(300, stState.u32Yesterday); // the calendar goes on
+}
+
+static void test_rain_gauge_test_results() {
+  TEST_ASSERT_TRUE(ERainTest::Passed == eCheckTips(true, 10, 10));
+  TEST_ASSERT_TRUE(ERainTest::TooFew == eCheckTips(true, 10, 9));
+  TEST_ASSERT_TRUE(ERainTest::TooMany == eCheckTips(true, 10, 11));
+  TEST_ASSERT_TRUE(ERainTest::NoTips == eCheckTips(true, 10, 0));
+  TEST_ASSERT_TRUE(ERainTest::NoSensor == eCheckTips(false, 10, 10));
+
+  const float fExpected = fWaterTestExpectedMm(100.0f, 55.0f);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 18.18f, fExpected);
+  TEST_ASSERT_TRUE(ERainTest::Passed == eCheckWater(true, fExpected, 16.5f, 59));
+  TEST_ASSERT_TRUE(ERainTest::TooFew == eCheckWater(true, fExpected, 16.2f, 58));
+  TEST_ASSERT_TRUE(ERainTest::TooMany == eCheckWater(true, fExpected, 20.1f, 72));
+  TEST_ASSERT_TRUE(ERainTest::Passed == eCheckWater(true, 1.0f, 0.84f, 3)); // within one tip
+  TEST_ASSERT_TRUE(ERainTest::NoTips == eCheckWater(true, fExpected, 0.0f, 0));
+  TEST_ASSERT_TRUE(ERainTest::NoSensor == eCheckWater(false, fExpected, 18.0f, 64));
+}
+
+static void test_history_clear_rain() {
+  static THistory s_stHistory;
+  memset(&s_stHistory, 0, sizeof(s_stHistory));
+  s_stHistory.u32Checksum = 1;
+  vHistoryBegin(s_stHistory);
+  vHistoryClearRain(s_stHistory, 0); // empty
+  const float afRain[k_nHistoryValues] = {5, 5, 5, 5, 5, 5, 5};
+  const float afNone[k_nHistoryValues] = {5, 5, 5, 5, 5, 5, NAN};
+  vHistoryAdd(s_stHistory, 1000, afRain);
+  vHistoryAdd(s_stHistory, 1001, afNone);
+  vHistoryAdd(s_stHistory, 1002, afRain);
+  vHistoryClearRain(s_stHistory, 1001);
+  vHistoryBegin(s_stHistory); // still valid
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 5, fHistoryGet(s_stHistory, 1000, EHistory::Rain));
+  TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, 1001, EHistory::Rain)));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 0, fHistoryGet(s_stHistory, 1002, EHistory::Rain));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 5, fHistoryGet(s_stHistory, 1002, EHistory::Wind));
+}
+
+static void test_rain_queue_clear() {
+  CFakeStorage oStorage;
+  CRainQueue oQueue(oStorage);
+  oQueue.vBegin();
+  TEST_ASSERT_TRUE(oQueue.bClear());
+  for (uint32_t i = 1; i <= 250; i++) {
+    oQueue.bAppend({i * 3600, i});
+  }
+  TEST_ASSERT_TRUE(oQueue.bClear());
+  TEST_ASSERT_EQUAL_UINT32(0, oQueue.u32GetCount());
+  TEST_ASSERT_TRUE(oQueue.bAppend({3600, 1}));
+  TEST_ASSERT_EQUAL_UINT32(1, oQueue.u32GetCount());
+}
+
 static void test_rain_entry_json() {
   char szText[96];
   const TRainEntry stEntry = {static_cast<uint32_t>(n32DayNumber(2027, 1, 1)) * 86400u + 46800u,
@@ -852,6 +1240,18 @@ int main() {
   RUN_TEST(test_settings_text_limits);
   RUN_TEST(test_settings_conflicts);
   RUN_TEST(test_wind_range_changes_as_a_whole);
+  RUN_TEST(test_settings_problems_name_the_field);
+  RUN_TEST(test_unit_settings);
+  RUN_TEST(test_json_escape);
+  RUN_TEST(test_session_ends_without_activity);
+  RUN_TEST(test_session_places_and_rollover);
+  RUN_TEST(test_login_guard);
+  RUN_TEST(test_cookie);
+  RUN_TEST(test_history);
+  RUN_TEST(test_i2c_devices);
+  RUN_TEST(test_measure_time);
+  RUN_TEST(test_api_text);
+  RUN_TEST(test_wifi_signal);
   RUN_TEST(test_wifi_details);
   RUN_TEST(test_setup_network_password);
   RUN_TEST(test_host_name);
@@ -866,6 +1266,12 @@ int main() {
   RUN_TEST(test_rain_ignores_test_water);
   RUN_TEST(test_rain_period_end_times);
   RUN_TEST(test_rain_queue_full_and_damaged);
+  RUN_TEST(test_rain_reset_today);
+  RUN_TEST(test_rain_reset_today_keeps_finished_period);
+  RUN_TEST(test_rain_reset_all);
+  RUN_TEST(test_rain_gauge_test_results);
+  RUN_TEST(test_history_clear_rain);
+  RUN_TEST(test_rain_queue_clear);
   RUN_TEST(test_rain_entry_json);
   RUN_TEST(test_rain_offline_simulation);
   RUN_TEST(test_upload_log);

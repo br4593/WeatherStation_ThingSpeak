@@ -49,36 +49,57 @@ Settings are stored in the ESP32. They survive new firmware, but are not copied 
 Other commands:
 
 -   The flash layout is `min_spiffs.csv`. A station with another layout needs one USB upload before it can be updated over WiFi.
+-   `python tools/check_station.py <station ip>` checks a running station: what needs the login, that firmware without it is refused, and the API. Add `--login` to also test during an unfinished admin update. It changes nothing.
 -   `pio test -e native` runs the unit tests on the PC. It needs `g++`; if the build fails with no message, put its folder first in `PATH`.
 
 In use:
 
--   `http://<station ip>/sensors` shows live readings, `/config` changes the settings, `/debug` tests and calibrates the sensors, and `/update` installs new firmware. All use the web login chosen during setup.
--   `/config` covers WiFi, logins, ThingSpeak, calibration, timing, LED brightness and sensor addresses. The pages use plain HTTP, so open them only on a network you trust and never forward the port to the internet.
+-   Open `http://<station ip>/` or `http://WeatherStation.local/`. The dashboard and `/sensors` show the readings, live sensor pictures and charts of the last 24 hours to everyone on your network, without a login, and cannot change anything.
+-   The admin login chosen during setup protects everything else: `/debug` tests and calibrates the sensors, `/devices` lists what is connected to the I2C bus, `/config` changes the settings, `/system` shows the state of the station, and `/update` installs new firmware.
+-   The symbol at the top of every page shows how well the station receives the router, in four levels. `/system` shows the exact value, and the weakest and strongest since the last restart.
+-   Admin mode ends after 15 minutes without activity, with "Log out", and when the station restarts. Clicks, typing and scrolling count as activity; an open page that refreshes by itself does not. Five wrong passwords block the login for a minute.
+-   The charts have one point every 10 minutes. They survive a restart, but not a power cut. A missing sensor leaves a gap.
+-   `/devices` scans the I2C bus on request and compares the result with the scan before. If a supported sensor answers at its other address, one button puts it to use. Sensors that this firmware cannot read are listed as not supported yet.
+-   Units: `/config` sets the default, and visitors can choose their own on the dashboard. Uploads, stored totals and calibration are always metric.
+-   `/config` covers WiFi, logins, units, ThingSpeak, calibration, timing, LED brightness and sensor addresses. The pages use plain HTTP, so open them only on a network you trust and never forward the port to the internet.
 -   Green LED: on = connected, blinking = no WiFi. Red LED: on = powered, blinking = sensor error.
 -   A configured station keeps measuring offline and retries the saved network every 30 seconds, including after an offline boot. WiFi loss does not open setup or force a restart. Routine restarts wait until the station is online. Only completed rain periods have an offline upload history.
 -   Hold the latching config button down for 3 seconds to open WiFi setup. Press it again to release it. After provisioning, the setup network uses the web password unless you set a separate password on `/config`. Change the web login on `/config`.
 -   Setup closes after 3 minutes of inactivity or 15 minutes total. Use the button to reopen it if needed. The normal web pages are unavailable during setup.
 -   Push the config button 6 times within 10 seconds (down and up 3 times) to reset all settings, including the web login. The station then starts the first setup again. The rain total is kept.
--   Use PlatformIO for builds. `tools/provisioning_only.py` removes the WiFiManager update routes from a build copy. Only the authenticated ElegantOTA page accepts firmware. After an OTA update, leave the station powered and connected for at least 2 minutes. An offline boot waits for connectivity before normal firmware confirmation. A reset before confirmation can trigger rollback.
--   `/sensors` shows why the station last restarted.
--   `/debug` lists the last 20 uploads with their time, duration and result, to find timeouts. An upload during which the station restarted is listed too. A power cut clears the list.
--   `/sensors` shows the rain of the last hour and 24 hours, and the totals for today, this week, month and year and the ones before. They are kept over restarts. `/config` can correct the month and year totals.
+-   Use PlatformIO for builds. `tools/provisioning_only.py` removes the WiFiManager update routes from a build copy. Only the ElegantOTA page accepts firmware, and the station checks the admin login for every part of the file. An update that was started but not sent is cancelled after 2 minutes. After an OTA update, leave the station powered and connected for at least 2 minutes. An offline boot waits for connectivity before normal firmware confirmation. A reset before confirmation can trigger rollback.
+-   `/system` shows the firmware version and why the station last restarted. Raise the number in the `VERSION` file for each release; the build adds the Git commit.
+-   The web pages are in `web/index.html`. `tools/build_info.py` packs them into the firmware, so they work without internet.
+-   `/system` lists the last 20 uploads with their time, duration and result, to find timeouts. An upload during which the station restarted is listed too. A power cut clears the list.
+-   The dashboard shows the rain of the last hour and 24 hours, and the totals for today, this week, month and year and the ones before. They are kept over restarts. `/config` can correct the month and year totals.
 -   ThingSpeak field 8 is rain in mm. `/config` sets what it contains:
     -   Rain today: a running total since midnight. Do not add these values up in ThingSpeak; use the highest value of each day.
     -   Rain since the last upload: these values can be added up over any time.
     -   Rain per period (default, hourly): one value per period, sent when it ends. These can be added up too. Each value carries the time its period ended, so ThingSpeak never counts one twice. Periods that cannot be sent wait in flash, 2000 at most (83 days of hourly values), until ThingSpeak can be reached again.
 -   Nothing is measured without power. After a power cut without internet, rain is counted but dated when the time is known again.
+-   "Reset rain" on `/debug` removes today's rain from all totals, for water that was not rain, or deletes all rain data, for a new gauge or location. It cannot be undone. Values already on ThingSpeak stay there.
 
 Testing and calibrating on `/debug`:
 
 1.  Start test mode. Uploads and rain counting pause for up to 15 minutes, so turning the vane or pouring water leaves no trace in the data.
-2.  Look at the live values. "Scan the I2C bus" lists every device that answers.
+2.  Look at the live values. "Connected devices" lists everything that answers on the I2C bus.
 3.  Wind speed range: choose 0-5 V or 1-5 V, or enter your sensor's own voltages and full scale speed. This works without test mode and needs no restart. It replaces a measured zero, so do it first.
-4.  Wind speed zero: hold the cups still, press "Measure", then "Use". Wind direction: hold the vane in a known direction and choose it. The sensor knows 8 directions, so this is exact to 45 degrees.
+4.  Wind speed zero: hold the cups still and press "Measure calm air". Wind direction: hold the vane in a known direction and choose it. The sensor knows 8 directions, so this is exact to 45 degrees.
 5.  Temperature, humidity, pressure: enter the value of a trusted instrument.
-6.  Rain: tip the bucket by hand, and check that each tip adds 1 tip and about 0.28 mm. Then count from zero, pour a measured amount of water slowly, and calculate the multiplier.
+6.  Rain: press "Test rain gauge" and tip the bucket by hand, or slowly pour measured water. The station switches test mode on and off itself, and tells whether the gauge passed. Poured water passes within 10%, or one tip for small amounts. From 20 tips on, it also offers a corrected multiplier. 100 ml on a 55 cm² funnel is 18 mm: mm = ml × 10 / cm².
 7.  End test mode.
+
+## Reading the data from other programs
+
+The station has a read-only JSON API without a login, for scripts and home automation:
+
+```sh
+curl http://WeatherStation.local/api/v1/all
+```
+
+[docs/API.md](docs/API.md) describes every address and field, with examples for Python and Home Assistant.
+
+## Code style
 
 Names use Hungarian prefixes: `b` bool, `n` int, `u8`/`u16`/`u32` unsigned, `f` float, `sz` C string, `str` String, `p` pointer, `a` array, `st` struct, `o` object, `e` enum, `v` function returning nothing, plus `g_` global, `s_` file or function static, `m_` member and `k_` constant.
 

@@ -23,6 +23,7 @@ static WiFiManagerParameter *s_pPasswordField = nullptr;
 static uint32_t s_u32PortalStartMs = 0;
 static uint32_t s_u32LastReconnectMs = 0;
 static bool s_bOnline = false;
+static CWifiSignal s_oSignal;
 
 static Ticker s_oButtonTicker;
 static volatile EButtonEvent s_eButtonEvent = EButtonEvent::None;
@@ -61,6 +62,20 @@ static void vSaveFirstLogin() {
   }
 }
 
+// Name, logo and colours of the setup page. WiFiManager makes the page itself.
+static const char k_szPortalStyle[] =
+    "<style>body{margin:0;background:#fff;color:#10242c;font-family:system-ui,sans-serif}"
+    "body::before{content:'';display:block;height:128px;background:#0a4f66 center/84px no-repeat "
+    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E"
+    "%3Cpath d='M24 3C18 11 10.5 19.5 10.5 29a13.5 13.5 0 0 0 27 0C37.5 19.5 30 11 24 3Z' "
+    "fill='%23fff'/%3E%3Cpath d='M2 24h7l3 4h21v-5l13 7.5L33 38v-5H12l-3 4H2l3-6.5Z' "
+    "fill='%23ff7048' stroke='%230a4f66' stroke-width='1.6'/%3E%3C/svg%3E\")}"
+    ".wrap{width:100%;max-width:420px;padding:8px 20px 32px}h1{font-size:26px;text-align:center}"
+    "h3{font-weight:400;text-align:center;color:#4d636c}a{color:#0a4f66}"
+    "button,input[type=submit]{background:#0a4f66;border-radius:10px}"
+    "input{border:1.5px solid #c9dadd;border-radius:10px;min-height:44px}"
+    "input[type=checkbox]{min-height:0}.msg.P{border-left-color:#0a4f66}</style>";
+
 static void vSetUpPortal() {
   vRequireProvisioningOnlyWiFiManager();
   if (!bSetupDone()) {
@@ -76,7 +91,8 @@ static void vSetUpPortal() {
   }
   static const char *s_aszMenu[] = {"wifi", "exit"};
   s_oManager.setMenu(s_aszMenu, 2);
-  s_oManager.setTitle("Weather station setup");
+  s_oManager.setTitle("Bar's Weather Station");
+  s_oManager.setCustomHeadElement(k_szPortalStyle);
   s_oManager.setDebugOutput(false);
   s_oManager.setConnectTimeout(k_u32ConnectTimeoutS);
   s_oManager.setSaveConnectTimeout(k_u32ConnectTimeoutS);
@@ -193,6 +209,16 @@ void vNetworkBegin() {
 }
 
 bool bNetworkOnline() { return s_bOnline; }
+const CWifiSignal &oWifiSignal() { return s_oSignal; }
+
+static void vMeasureSignal() {
+  static uint32_t s_u32LastMs = 0;
+  if (!WiFi.isConnected()) {
+    s_oSignal.vDisconnected();
+  } else if (bIntervalElapsed(s_u32LastMs, k_u32WifiSignalMs) || s_oSignal.u8GetLevel() == 0) {
+    s_oSignal.vAdd(WiFi.RSSI());
+  }
+}
 
 void vNetworkUpdate() {
   const EButtonEvent eEvent = eTakeButtonEvent();
@@ -212,6 +238,7 @@ void vNetworkUpdate() {
     return;
   }
 
+  vMeasureSignal();
   const bool bOnline = WiFi.isConnected();
   if (bOnline != s_bOnline) {
     s_bOnline = bOnline;

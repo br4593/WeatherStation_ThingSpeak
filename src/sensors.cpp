@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "i2c_bus.h"
+#include "local_clock.h"
 #include "settings.h"
 #include "station.h"
 #include "uploader.h"
@@ -138,12 +139,23 @@ void vSensorsCorrect(const TRawClimate &stRaw, TReadings &stReadings) {
 
 static void vReadClimate() {
   vSensorsCorrect(stSensorsReadRaw(), g_stReadings);
+  if (isfinite(g_stReadings.fTemperatureC) || isfinite(g_stReadings.fHumidityPct)) {
+    vMarkMeasured(g_stReadings.oClimateTime);
+  }
+  if (isfinite(g_stReadings.fPressureHpa)) {
+    vMarkMeasured(g_stReadings.oPressureTime);
+  }
   vUploadMarkClimate();
 }
 
 void vSensorsRecheck() {
   s_u32LastCheckMs = millis();
   vCheckSensors();
+}
+
+void vSensorsRestart() {
+  g_stErrors.bAds1115 = g_stErrors.bSht31 = g_stErrors.bBme280 = true;
+  vSensorsRecheck();
 }
 
 void vSensorsRefresh() { s_bClimateDue = true; }

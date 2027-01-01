@@ -3,6 +3,8 @@
 #include <station_logic.h>
 
 #include "config.h"
+#include "history_log.h"
+#include "local_clock.h"
 #include "sensors.h"
 #include "settings.h"
 #include "station.h"
@@ -15,25 +17,40 @@ static CSteadySampler s_oZero;
 static uint32_t s_u32LastSampleMs = 0;
 static uint32_t s_u32LastAverageMs = 0;
 
+float fWindSpeedFrom(float fVolts, const TSettings &stSettings) {
+  return isfinite(fVolts) ? fVoltsToWindSpeedKmph(fVolts, stSettings.fWindVoltsMin,
+                                                  stSettings.fWindVoltsMax,
+                                                  stSettings.fWindSpeedMaxMps)
+                          : NAN;
+}
+
+float fWindDirectionFrom(float fVolts, const TSettings &stSettings) {
+  int nDegrees = 0;
+  return bVoltsToWindDirection(fVolts, stSettings.fDirectionVoltsMax, nDegrees)
+             ? fWrapDegrees(nDegrees + stSettings.fDirectionOffsetDeg)
+             : NAN;
+}
+
 static void vSample() {
   float fVolts = NAN;
-  int nDegrees = 0;
 
   g_stReadings.fWindSpeedVolts = NAN;
   g_stReadings.fWindDirectionVolts = NAN;
 
   if (bReadAdcVolts(k_u8ChannelWindSpeed, fVolts)) {
     g_stReadings.fWindSpeedVolts = fVolts;
-    s_oSpeedAverager.vAdd(fVoltsToWindSpeedKmph(fVolts, g_stSettings.fWindVoltsMin,
-                                                g_stSettings.fWindVoltsMax,
-                                                g_stSettings.fWindSpeedMaxMps));
+    s_oSpeedAverager.vAdd(fWindSpeedFrom(fVolts, g_stSettings));
   }
   s_oZero.vAdd(g_stReadings.fWindSpeedVolts); // does nothing unless it was started
   if (bReadAdcVolts(k_u8ChannelWindDirection, fVolts)) {
     g_stReadings.fWindDirectionVolts = fVolts;
+    int nDegrees = 0;
     if (bVoltsToWindDirection(fVolts, g_stSettings.fDirectionVoltsMax, nDegrees)) {
       s_oDirectionAverager.vAdd(nDegrees);
     }
+  }
+  if (isfinite(g_stReadings.fWindSpeedVolts) || isfinite(g_stReadings.fWindDirectionVolts)) {
+    vMarkMeasured(g_stReadings.oWindTime);
   }
 }
 
@@ -54,6 +71,10 @@ static void vPublishAverages() {
 void vWindUpdate() {
   if (bIntervalElapsed(s_u32LastSampleMs, k_u32WindSampleMs)) {
     vSample();
+    if (!bTestMode()) {
+      vHistoryLogWind(fWindSpeedFrom(g_stReadings.fWindSpeedVolts, g_stSettings),
+                      fWindDirectionFrom(g_stReadings.fWindDirectionVolts, g_stSettings));
+    }
   }
   if (!bTestMode() &&
       bIntervalElapsed(s_u32LastAverageMs, g_stSettings.u32WindAverageS * k_u32SecondMs)) {

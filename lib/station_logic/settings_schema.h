@@ -38,6 +38,12 @@ struct TSettings {
   float fAltitudeM = 63.0f;
   float fRainFactor = 1.0f;
 
+  // Units on the web pages. Uploads and stored values are always metric.
+  uint32_t u32UnitTemperature = 0;
+  uint32_t u32UnitWind = 0;
+  uint32_t u32UnitPressure = 0;
+  uint32_t u32UnitRain = 0;
+
   // Rain totals
   uint32_t u32RainUpload = 2; // ERainUpload: per period
   uint32_t u32RainPeriodMinutes = 60;
@@ -70,6 +76,8 @@ struct TSettingInfo {
   double dMin; // text and secrets: shortest and longest length
   double dMax;
   const char *szChoices; // for Choice: the names of 0, 1, 2..., separated by |
+  const char *szUnit;
+  const char *szNote; // a short explanation, or ""
 };
 
 constexpr size_t k_nSettingTextMax = 65; // buffer size that fits every setting as text
@@ -85,7 +93,10 @@ bool bSettingFromText(const TSettingInfo &stInfo, const char *szText, TSettings 
 // Strict number check, also used for form fields that are not settings.
 bool bParseDecimal(const char *szText, double dMin, double dMax, double &dValue);
 // Checks rules that involve several settings. Returns nullptr when all is well.
-const char *szSettingsConflict(const TSettings &stSettings);
+// pszKey receives the setting to correct.
+const char *szSettingsConflict(const TSettings &stSettings, const char **pszKey = nullptr);
+// What to enter instead, after bSettingFromText() refused a value.
+void vSettingProblem(const TSettingInfo &stInfo, char *szText, size_t nSize);
 // Changes the wind speed sensor's range as a whole. Returns nullptr when it is stored, or
 // the problem, and then changes nothing.
 const char *szWindRangeFromText(const char *szVoltsMin, const char *szVoltsMax,

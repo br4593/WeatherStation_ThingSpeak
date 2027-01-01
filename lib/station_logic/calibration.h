@@ -19,6 +19,13 @@ float fWaterTestExpectedMm(float fMillilitres, float fFunnelCm2);
 // there is too little water for a useful result.
 bool bWaterTestFactor(float fExpectedMm, float fSensorMm, uint32_t u32Tips, float &fFactor);
 
+enum class ERainTest : uint8_t { Passed, NoSensor, NoTips, TooFew, TooMany };
+// The bucket was tipped by hand.
+ERainTest eCheckTips(bool bSensorOk, uint32_t u32Made, uint32_t u32Counted);
+// Water was poured. fMeasuredMm includes the rain multiplier. Allows 10%, and always one tip,
+// because water that stays in the bucket is not counted.
+ERainTest eCheckWater(bool bSensorOk, float fExpectedMm, float fMeasuredMm, uint32_t u32Tips);
+
 // Averages a few voltages and checks that they are steady.
 class CSteadySampler {
 public:

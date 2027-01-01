@@ -37,6 +37,7 @@ public:
   // The oldest block. Returns the number of entries, 0 = nothing is waiting.
   size_t nPeek(TRainEntry (&astEntries)[k_nBlockEntries]);
   bool bRemoveOldest(); // after the entries from nPeek() were confirmed
+  bool bClear();
   uint32_t u32GetCount() const { return m_u32Count; }
 
 private:

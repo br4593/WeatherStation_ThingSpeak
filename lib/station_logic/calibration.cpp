@@ -23,6 +23,32 @@ bool bWaterTestFactor(float fExpectedMm, float fSensorMm, uint32_t u32Tips, floa
   return true;
 }
 
+ERainTest eCheckTips(bool bSensorOk, uint32_t u32Made, uint32_t u32Counted) {
+  if (!bSensorOk) {
+    return ERainTest::NoSensor;
+  }
+  if (u32Counted == 0) {
+    return ERainTest::NoTips;
+  }
+  return u32Counted == u32Made  ? ERainTest::Passed
+         : u32Counted < u32Made ? ERainTest::TooFew
+                                : ERainTest::TooMany;
+}
+
+ERainTest eCheckWater(bool bSensorOk, float fExpectedMm, float fMeasuredMm, uint32_t u32Tips) {
+  if (!bSensorOk) {
+    return ERainTest::NoSensor;
+  }
+  if (u32Tips == 0) {
+    return ERainTest::NoTips;
+  }
+  const float fAllowed = fmaxf(fExpectedMm * 0.1f, fMeasuredMm / u32Tips) * 1.0001f;
+  const float fDifference = fMeasuredMm - fExpectedMm;
+  return fabsf(fDifference) <= fAllowed ? ERainTest::Passed
+         : fDifference < 0.0f           ? ERainTest::TooFew
+                                        : ERainTest::TooMany;
+}
+
 void CSteadySampler::vStart() {
   m_eState = EState::Running;
   m_u8Count = 0;

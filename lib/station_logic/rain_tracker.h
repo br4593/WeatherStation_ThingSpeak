@@ -81,6 +81,11 @@ public:
 
   bool bTimeKnown() const { return m_bTimeKnown; }
   uint32_t u32GetLastMinutes(uint32_t u32Minutes) const; // up to 24 hours, in 5-minute steps
+  uint32_t u32GetSlot(uint32_t u32Slot) const; // one 5-minute step since 1970, 0 if too old
+  // Removes the rain since midnight from every total, for water that was not rain. Periods
+  // that ended keep their value. Returns false until the time is known.
+  bool bResetToday(const TLocalTime &stTime);
+  void vResetAll(); // also what waits for its upload, but not the rain log
   void vSetMonthTotal(uint32_t u32Units) { m_stState.u32Month = u32Units; }
   void vSetYearTotal(uint32_t u32Units) { m_stState.u32Year = u32Units; }
 

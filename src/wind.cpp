@@ -8,7 +8,7 @@
 #include "sensors.h"
 #include "settings.h"
 #include "station.h"
-#include "test_mode.h"
+#include "station_mode.h"
 #include "uploader.h"
 
 static CMeanAverager s_oSpeedAverager;
@@ -71,12 +71,12 @@ static void vPublishAverages() {
 void vWindUpdate() {
   if (bIntervalElapsed(s_u32LastSampleMs, k_u32WindSampleMs)) {
     vSample();
-    if (!bTestMode()) {
+    if (bRecording()) {
       vHistoryLogWind(fWindSpeedFrom(g_stReadings.fWindSpeedVolts, g_stSettings),
                       fWindDirectionFrom(g_stReadings.fWindDirectionVolts, g_stSettings));
     }
   }
-  if (!bTestMode() &&
+  if (bRecording() &&
       bIntervalElapsed(s_u32LastAverageMs, g_stSettings.u32WindAverageS * k_u32SecondMs)) {
     vPublishAverages();
   }

@@ -72,18 +72,19 @@ void CSteadySampler::vAdd(float fVolts) {
   }
 }
 
-void CTestTimer::vStart(uint32_t u32NowMs) {
+void CTestTimer::vStart(uint32_t u32NowMs, uint32_t u32DurationMs) {
   m_bActive = true;
   m_u32StartMs = u32NowMs;
+  m_u32DurationMs = u32DurationMs;
 }
 
 bool CTestTimer::bIsExpired(uint32_t u32NowMs) const {
-  return m_bActive && u32NowMs - m_u32StartMs >= k_u32DurationMs;
+  return m_bActive && u32NowMs - m_u32StartMs >= m_u32DurationMs;
 }
 
 uint32_t CTestTimer::u32GetSecondsLeft(uint32_t u32NowMs) const {
   if (!m_bActive || bIsExpired(u32NowMs)) {
     return 0;
   }
-  return (k_u32DurationMs - (u32NowMs - m_u32StartMs)) / 1000;
+  return (m_u32DurationMs - (u32NowMs - m_u32StartMs)) / 1000;
 }

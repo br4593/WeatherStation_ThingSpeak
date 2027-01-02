@@ -9,10 +9,12 @@ void vRainBegin();
 void vRainUpdate(); // also called while the setup portal is open
 void vRainSave(); // takes a last sample first
 
-// Test mode: water counts here, but not in the totals. Starts from zero on every call.
+// Maintenance: water counts here, but not in the totals. Starts from zero on every call.
 void vRainTestBegin();
-// Cuts the sensor's power for a moment. Takes 1.5 seconds; the totals are kept.
-void vRainRestartSensor();
+// While the station is off. The time goes on, so the totals still change at midnight.
+void vRainPause();
+void vRainResume(); // rain that fell since vRainPause() is not counted
+bool bRainChecked();  // the gauge was read at least once since the start, or is not fitted
 
 struct TRainTest {
   uint32_t u32Counter; // the sensor's own values, since it started

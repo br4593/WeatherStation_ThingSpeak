@@ -3,7 +3,7 @@
 
 #include <WebServer.h>
 
-// Adds the /debug page, behind the web login: live sensor values, test mode, and
+// Adds the /debug page, behind the web login: live sensor values, maintenance mode, and
 // calibration that applies without a restart.
 void vWebDebugBegin(WebServer &oServer);
 

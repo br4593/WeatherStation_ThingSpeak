@@ -1,7 +1,7 @@
 #ifndef CALIBRATION_H
 #define CALIBRATION_H
 
-// Calibration maths and test mode timing. No hardware access.
+// Calibration maths and maintenance timing. No hardware access.
 
 #include <stdint.h>
 
@@ -48,12 +48,10 @@ private:
   float m_fMax = 0.0f;
 };
 
-// Test mode ends by itself, so a forgotten test cannot stop the measurements for long.
+// Maintenance ends by itself, so a forgotten test cannot stop the measurements for long.
 class CTestTimer {
 public:
-  static constexpr uint32_t k_u32DurationMs = 15 * 60 * 1000;
-
-  void vStart(uint32_t u32NowMs);
+  void vStart(uint32_t u32NowMs, uint32_t u32DurationMs);
   void vStop() { m_bActive = false; }
   bool bIsActive() const { return m_bActive; }
   bool bIsExpired(uint32_t u32NowMs) const;
@@ -62,6 +60,7 @@ public:
 private:
   bool m_bActive = false;
   uint32_t m_u32StartMs = 0;
+  uint32_t m_u32DurationMs = 0;
 };
 
 #endif // CALIBRATION_H

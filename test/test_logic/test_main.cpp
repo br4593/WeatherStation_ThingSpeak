@@ -13,6 +13,7 @@
 #include <session.h>
 #include <settings_schema.h>
 #include <station_logic.h>
+#include <station_state.h>
 #include <stdio.h>
 #include <string.h>
 #include <unity.h>
@@ -602,6 +603,11 @@ static void test_api_text() {
   stData.szVersion = "1.4.0";
   stData.szClimateTime = stData.szWindTime = stData.szRainTime = "2027-02-18T14:30:00+02:00";
   stData.szPressureTime = "";
+  stData.szState = "ERR_OPER";
+  stData.szStateReason = "pressure sensor";
+  stData.szStateSince = "";
+  stData.u8Checked = k_u8SensorWind | k_u8SensorPressure | k_u8SensorRain;
+  stData.u8Failing = k_u8SensorPressure;
   stData.fTemperatureC = 13.14f;
   stData.fPressureHpa = NAN;
   stData.fToday = 4.2f;
@@ -615,9 +621,15 @@ static void test_api_text() {
               "\"pressure_measured_at\":null,\"wind_measured_at\":\"2027"));
   vApiStatus(stData, szText, sizeof(szText));
   TEST_ASSERT_NOT_NULL(strstr(szText, "\"last_upload_age_s\":null}"));
+  TEST_ASSERT_NOT_NULL(strstr(szText, "\"state\":\"ERR_OPER\",\"state_reason\":\"pressure sensor\","
+                                      "\"state_since\":null,\"wind_sensors_ok\":true,"
+                                      "\"temperature_humidity_sensor_ok\":null,"
+                                      "\"pressure_sensor_ok\":false,\"rain_sensor_ok\":true,"));
 
   // The longest possible answer must fit.
-  stData.szPressureTime = stData.szTime;
+  stData.szPressureTime = stData.szStateSince = stData.szTime;
+  stData.szStateReason = "wind sensors, temperature sensor, pressure sensor, rain gauge";
+  stData.u8Checked = stData.u8Failing = 0x0F;
   float *const apfValues[] = {&stData.fTemperatureC, &stData.fHumidityPct, &stData.fPressureHpa,
                               &stData.fWindSpeedKmh, &stData.fWindDirectionDeg, &stData.fVpdKpa,
                               &stData.fHeatIndexC,   &stData.fLastHour,    &stData.fLastDay,
@@ -822,17 +834,171 @@ static void test_steady_sampler() {
   TEST_ASSERT_TRUE(oSampler.eGetState() == CSteadySampler::EState::Failed);
 }
 
-static void test_test_mode_ends_by_itself() {
+static void test_maintenance_ends_by_itself() {
   CTestTimer oTimer;
   TEST_ASSERT_FALSE(oTimer.bIsExpired(99999999));
   const uint32_t u32Start = 0xFFFFF000u; // millis() wraps around during the test
-  oTimer.vStart(u32Start);
+  oTimer.vStart(u32Start, 900000);
   TEST_ASSERT_EQUAL_UINT32(900, oTimer.u32GetSecondsLeft(u32Start));
   TEST_ASSERT_FALSE(oTimer.bIsExpired(u32Start + 899999));
   TEST_ASSERT_TRUE(oTimer.bIsExpired(u32Start + 900000));
   TEST_ASSERT_EQUAL_UINT32(0, oTimer.u32GetSecondsLeft(u32Start + 900001));
   oTimer.vStop();
   TEST_ASSERT_FALSE(oTimer.bIsExpired(u32Start + 900001));
+  oTimer.vStart(u32Start, 4 * 3600 * 1000);
+  TEST_ASSERT_EQUAL_UINT32(14400, oTimer.u32GetSecondsLeft(u32Start));
+  TEST_ASSERT_FALSE(oTimer.bIsExpired(u32Start + 14399999));
+  TEST_ASSERT_TRUE(oTimer.bIsExpired(u32Start + 14400000));
+}
+
+static constexpr uint8_t k_u8AllSensors = 0x0F;
+
+static void vExpectState(EStationState eExpected, const CStationState &oState) {
+  TEST_ASSERT_EQUAL_STRING(szStationState(eExpected), szStationState(oState.eGetState()));
+}
+
+static void test_state_follows_the_sensors() {
+  const struct {
+    uint8_t u8Fitted;
+    uint8_t u8Failing;
+    EStationState eExpected;
+    uint8_t u8Reason;
+  } astCases[] = {
+      {k_u8AllSensors, 0, EStationState::Oper, 0},
+      {k_u8AllSensors, k_u8SensorRain, EStationState::ErrOper, k_u8SensorRain},
+      {k_u8AllSensors, 0x07, EStationState::ErrOper, 0x07},
+      {k_u8AllSensors, k_u8AllSensors, EStationState::Fault, k_u8AllSensors},
+      {0x0B, k_u8SensorPressure, EStationState::Oper, 0}, // the failing one is not fitted
+      {0x0B, 0x0F, EStationState::Fault, 0x0B},
+      {k_u8SensorWind, k_u8SensorWind, EStationState::Fault, k_u8SensorWind},
+      {0, 0, EStationState::Fault, 0}, // nothing is fitted
+  };
+  for (const auto &stCase : astCases) {
+    CStationState oState;
+    TEST_ASSERT_FALSE(oState.bUpdate(5, EStationMode::Run,
+                                     {false, stCase.u8Fitted, stCase.u8Failing}));
+    vExpectState(EStationState::Init, oState); // not checked yet
+    TEST_ASSERT_TRUE(oState.bUpdate(6, EStationMode::Run,
+                                    {true, stCase.u8Fitted, stCase.u8Failing}));
+    vExpectState(stCase.eExpected, oState); // the first result counts at once
+    TEST_ASSERT_EQUAL_UINT8(stCase.u8Reason, oState.u8GetFailing());
+  }
+}
+
+static void test_state_ignores_short_changes() {
+  const TSensorHealth stGood = {true, k_u8AllSensors, 0};
+  const TSensorHealth stBad = {true, k_u8AllSensors, k_u8SensorPressure};
+  const TSensorHealth stDead = {true, k_u8AllSensors, k_u8AllSensors};
+  const uint32_t u32Start = 0xFFFFF000u; // millis() wraps around during the wait
+  const auto bRun = [](CStationState &oState, uint32_t u32NowMs, const TSensorHealth &stHealth) {
+    return oState.bUpdate(u32NowMs, EStationMode::Run, stHealth);
+  };
+  CStationState oState;
+  bRun(oState, u32Start - 10, stGood);
+
+  TEST_ASSERT_FALSE(bRun(oState, u32Start, stBad));
+  TEST_ASSERT_FALSE(bRun(oState, u32Start + 59999, stBad));
+  TEST_ASSERT_FALSE(bRun(oState, u32Start + 60000, stGood)); // recovered just in time
+  TEST_ASSERT_FALSE(bRun(oState, u32Start + 60001, stBad));  // so the wait starts again
+  TEST_ASSERT_FALSE(bRun(oState, u32Start + 120000, stBad));
+  TEST_ASSERT_TRUE(bRun(oState, u32Start + 120001, stBad));
+  vExpectState(EStationState::ErrOper, oState);
+
+  // Another sensor is the same state, but a new reason.
+  const TSensorHealth stOther = {true, k_u8AllSensors, k_u8SensorRain};
+  TEST_ASSERT_FALSE(bRun(oState, u32Start + 120002, stOther));
+  TEST_ASSERT_EQUAL_UINT8(k_u8SensorRain, oState.u8GetFailing());
+
+  // The way back also takes a minute, and keeps the reason until then.
+  TEST_ASSERT_FALSE(bRun(oState, u32Start + 200000, stGood));
+  TEST_ASSERT_EQUAL_UINT8(k_u8SensorRain, oState.u8GetFailing());
+  TEST_ASSERT_TRUE(bRun(oState, u32Start + 260000, stGood));
+  vExpectState(EStationState::Oper, oState);
+  TEST_ASSERT_EQUAL_UINT8(0, oState.u8GetFailing());
+
+  // Changing between two kinds of bad does not hide that something is wrong.
+  for (uint32_t i = 0; i < 60; i++) {
+    TEST_ASSERT_FALSE(bRun(oState, u32Start + 300000 + i * 1000, i % 2 ? stBad : stDead));
+  }
+  TEST_ASSERT_TRUE(bRun(oState, u32Start + 360000, stDead));
+  vExpectState(EStationState::Fault, oState);
+}
+
+static void test_state_mode_comes_first() {
+  const TSensorHealth ast[] = {{true, k_u8AllSensors, 0},
+                               {true, k_u8AllSensors, k_u8SensorWind},
+                               {true, k_u8AllSensors, k_u8AllSensors},
+                               {false, k_u8AllSensors, 0}};
+  const struct {
+    EStationMode eMode;
+    EStationState eState;
+  } astModes[] = {{EStationMode::Off, EStationState::Off},
+                  {EStationMode::Maintenance, EStationState::Maintenance}};
+  for (const auto &stFrom : ast) {
+    for (const auto &stMode : astModes) {
+      CStationState oState;
+      uint32_t u32Now = 0;
+      oState.bUpdate(u32Now, EStationMode::Run, stFrom);
+      TEST_ASSERT_TRUE(oState.bUpdate(++u32Now, stMode.eMode, stFrom)); // at once
+      for (const auto &stHealth : ast) { // no health can end it, however long it lasts
+        u32Now += 100000;
+        TEST_ASSERT_FALSE(oState.bUpdate(u32Now, stMode.eMode, stHealth));
+        vExpectState(stMode.eState, oState);
+        TEST_ASSERT_EQUAL_UINT8(0, oState.u8GetFailing());
+      }
+      TEST_ASSERT_TRUE(oState.bUpdate(++u32Now, EStationMode::Run, ast[1]));
+      vExpectState(EStationState::Init, oState); // the sensors are judged again
+      TEST_ASSERT_TRUE(oState.bUpdate(++u32Now, EStationMode::Run, ast[1]));
+      vExpectState(EStationState::ErrOper, oState);
+    }
+    CStationState oState; // straight from one mode to the other
+    oState.bUpdate(1, EStationMode::Maintenance, stFrom);
+    TEST_ASSERT_TRUE(oState.bUpdate(2, EStationMode::Off, stFrom));
+    vExpectState(EStationState::Off, oState);
+  }
+}
+
+static void test_state_reason() {
+  char szText[80];
+  vStationReason(EStationState::ErrOper, k_u8SensorPressure, szText, sizeof(szText));
+  TEST_ASSERT_EQUAL_STRING("pressure sensor", szText);
+  vStationReason(EStationState::ErrOper, k_u8AllSensors, szText, sizeof(szText)); // the longest
+  TEST_ASSERT_EQUAL_STRING("wind sensors, temperature sensor, pressure sensor, rain gauge", szText);
+  vStationReason(EStationState::Fault, k_u8AllSensors, szText, sizeof(szText));
+  TEST_ASSERT_EQUAL_STRING("no sensor responds", szText);
+  vStationReason(EStationState::Fault, 0, szText, sizeof(szText));
+  TEST_ASSERT_EQUAL_STRING("no sensor is fitted", szText);
+  vStationReason(EStationState::Oper, 0, szText, sizeof(szText));
+  TEST_ASSERT_EQUAL_STRING("", szText);
+}
+
+static void test_state_log() {
+  TStateLog stLog;
+  memset(&stLog, 0xA5, sizeof(stLog)); // as after a power cut
+  vStateLogBegin(stLog);
+  TEST_ASSERT_NULL(pstStateLogGet(stLog, 0));
+  vStateLogSetTime(stLog, 5); // nothing to change
+  TEST_ASSERT_NULL(pstStateLogGet(stLog, 0));
+
+  TEST_ASSERT_FALSE(bStateLogAdd(stLog, 100, EStationState::Init, 0));
+  TEST_ASSERT_TRUE(bStateLogAdd(stLog, 0, EStationState::Oper, 0));
+  vStateLogSetTime(stLog, 100);
+  vStateLogBegin(stLog); // a restart keeps it, and is no change
+  TEST_ASSERT_FALSE(bStateLogAdd(stLog, 200, EStationState::Oper, 0));
+  TEST_ASSERT_EQUAL_UINT32(100, pstStateLogGet(stLog, 0)->u32Epoch);
+  TEST_ASSERT_NULL(pstStateLogGet(stLog, 1));
+
+  for (uint32_t i = 0; i < 24; i++) {
+    TEST_ASSERT_TRUE(bStateLogAdd(stLog, 1000 + i,
+                                  i % 2 ? EStationState::Oper : EStationState::ErrOper,
+                                  i % 2 ? 0 : k_u8SensorRain));
+  }
+  vStateLogBegin(stLog);
+  for (uint32_t i = 0; i < k_u32StateLogSize; i++) {
+    TEST_ASSERT_EQUAL_UINT32(1023 - i, pstStateLogGet(stLog, i)->u32Epoch);
+  }
+  TEST_ASSERT_EQUAL_UINT8(k_u8SensorRain, pstStateLogGet(stLog, 1)->u8Failing);
+  TEST_ASSERT_NULL(pstStateLogGet(stLog, k_u32StateLogSize));
 }
 
 static void test_rain_ignores_test_water() {
@@ -1266,7 +1432,12 @@ int main() {
   RUN_TEST(test_button_slow_presses_and_bounce_do_not_reset);
   RUN_TEST(test_calibration_maths);
   RUN_TEST(test_steady_sampler);
-  RUN_TEST(test_test_mode_ends_by_itself);
+  RUN_TEST(test_maintenance_ends_by_itself);
+  RUN_TEST(test_state_follows_the_sensors);
+  RUN_TEST(test_state_ignores_short_changes);
+  RUN_TEST(test_state_mode_comes_first);
+  RUN_TEST(test_state_reason);
+  RUN_TEST(test_state_log);
   RUN_TEST(test_rain_ignores_test_water);
   RUN_TEST(test_rain_period_end_times);
   RUN_TEST(test_rain_queue_full_and_damaged);

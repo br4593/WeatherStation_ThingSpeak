@@ -2,6 +2,8 @@
 
 #include <json_text.h>
 
+#include "station_mode.h"
+
 void vAddJson(String &strJson, const char *szName, const char *szValue) {
   strJson += strJson.endsWith("{") ? "\"" : ",\"";
   strJson += szName;
@@ -31,4 +33,12 @@ void vAddText(String &strJson, const char *szName, const char *szText) {
   char szEscaped[512];
   vJsonEscape(szText, szEscaped, sizeof(szEscaped));
   vAddJson(strJson, szName, (String("\"") + szEscaped + "\"").c_str());
+}
+
+void vAddState(String &strJson) {
+  vAddInteger(strJson, "state", static_cast<long>(eStationState()));
+  vAddInteger(strJson, "why", u8StationFailing());
+  vAddInteger(strJson, "fitted", u8SensorsFitted());
+  vAddInteger(strJson, "since", static_cast<long>(u32StationSince()));
+  vAddInteger(strJson, "test", static_cast<long>(u32MaintenanceSecondsLeft()));
 }

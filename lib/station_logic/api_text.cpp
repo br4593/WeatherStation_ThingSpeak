@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "json_text.h"
+#include "station_state.h"
 
 namespace {
 // Builds one flat object in a fixed buffer.
@@ -99,10 +100,18 @@ void vApiStatus(const TApiData &stData, char *szOut, size_t nSize) {
   CObject oJson(szOut, nSize);
   oJson.vText("time", stData.szTime);
   oJson.vText("version", stData.szVersion);
-  oJson.vBool("wind_sensors_ok", stData.bWindOk);
-  oJson.vBool("temperature_humidity_sensor_ok", stData.bClimateOk);
-  oJson.vBool("pressure_sensor_ok", stData.bPressureOk);
-  oJson.vBool("rain_sensor_ok", stData.bRainOk);
+  oJson.vText("state", stData.szState);
+  oJson.vText("state_reason", stData.szStateReason);
+  oJson.vText("state_since", stData.szStateSince);
+  const auto vSensor = [&](const char *szName, uint8_t u8Sensor) {
+    oJson.vRaw(szName, !(stData.u8Checked & u8Sensor)  ? "null"
+                       : stData.u8Failing & u8Sensor ? "false"
+                                                     : "true");
+  };
+  vSensor("wind_sensors_ok", k_u8SensorWind);
+  vSensor("temperature_humidity_sensor_ok", k_u8SensorClimate);
+  vSensor("pressure_sensor_ok", k_u8SensorPressure);
+  vSensor("rain_sensor_ok", k_u8SensorRain);
   oJson.vBool("test_mode", stData.bTestMode);
   oJson.vRaw("last_upload_age_s", szAge);
   oJson.vEnd();

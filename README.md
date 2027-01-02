@@ -62,8 +62,8 @@ In use:
 -   `/devices` scans the I2C bus on request and compares the result with the scan before. If a supported sensor answers at its other address, one button puts it to use. Sensors that this firmware cannot read are listed as not supported yet.
 -   Units: `/config` sets the default, and visitors can choose their own on the dashboard. Uploads, stored totals and calibration are always metric.
 -   Language: the button in the header switches between English and Hebrew. Each browser remembers its choice. Until then, the page uses the default language from `/config`: English, Hebrew or the browser's own. The WiFi setup and firmware update pages are in English only.
--   `/config` covers WiFi, logins, units, ThingSpeak, calibration, timing, LED brightness and sensor addresses. The pages use plain HTTP, so open them only on a network you trust and never forward the port to the internet.
--   Green LED: on = connected, blinking = no WiFi. Red LED: on = powered, blinking = sensor error.
+-   `/config` covers WiFi, logins, units, ThingSpeak, calibration, timing, LED brightness, sensor addresses and which sensors are fitted. The pages use plain HTTP, so open them only on a network you trust and never forward the port to the internet.
+-   Green LED: on = connected, blinking = no WiFi. Red LED: the state of the station, see below.
 -   A configured station keeps measuring offline and retries the saved network every 30 seconds, including after an offline boot. WiFi loss does not open setup or force a restart. Routine restarts wait until the station is online. Only completed rain periods have an offline upload history.
 -   Hold the latching config button down for 3 seconds to open WiFi setup. Press it again to release it. After provisioning, the setup network uses the web password unless you set a separate password on `/config`. Change the web login on `/config`.
 -   Setup closes after 3 minutes of inactivity or 15 minutes total. Use the button to reopen it if needed. The normal web pages are unavailable during setup.
@@ -81,15 +81,32 @@ In use:
 -   Nothing is measured without power. After a power cut without internet, rain is counted but dated when the time is known again.
 -   "Reset rain" on `/debug` removes today's rain from all totals, for water that was not rain, or deletes all rain data, for a new gauge or location. It cannot be undone. Values already on ThingSpeak stay there.
 
+The state of the station is shown at the bottom of every page, and in the API. `/system` lists the last 10 changes:
+
+| State | Meaning | Red LED |
+|-------|---------|---------|
+| `INIT` | Just started, the sensors are not checked yet | On |
+| `OPER` | Every fitted sensor works | On |
+| `ERR_OPER` | At least one sensor does not respond. The others still measure and upload | Blinks once a second |
+| `FAULT` | No sensor responds: check the power and the sensor cable. Also shown when no sensor is fitted | Blinks 4 times a second |
+| `MAINT` | Maintenance: live values only. Uploads, rain counting and the wind history are paused | Two short flashes every 2 seconds |
+| `OFF` | Nothing is measured or uploaded. WiFi and the web pages stay on | One short flash every 4 seconds |
+
+-   `OPER`, `ERR_OPER` and `FAULT` follow the sensors by themselves, once a change has lasted a minute.
+-   Maintenance starts on `/debug` for 15 minutes, 1 hour or 4 hours, and ends by itself. It goes on after a restart, but not after a power cut.
+-   "Switch the station off" on `/debug` lasts until an admin switches it on again, also after a power cut.
+-   Rain that falls during maintenance or while the station is off is not counted.
+-   Without one of the sensors, set it to "Not fitted" on `/config`. It is then not checked and causes no error.
+
 Testing and calibrating on `/debug`:
 
-1.  Start test mode. Uploads and rain counting pause for up to 15 minutes, so turning the vane or pouring water leaves no trace in the data.
+1.  Start maintenance. Uploads and rain counting pause, so turning the vane or pouring water leaves no trace in the data.
 2.  Look at the live values. "Connected devices" lists everything that answers on the I2C bus.
-3.  Wind speed range: choose 0-5 V or 1-5 V, or enter your sensor's own voltages and full scale speed. This works without test mode and needs no restart. It replaces a measured zero, so do it first.
+3.  Wind speed range: choose 0-5 V or 1-5 V, or enter your sensor's own voltages and full scale speed. This works without maintenance mode and needs no restart. It replaces a measured zero, so do it first.
 4.  Wind speed zero: hold the cups still and press "Measure calm air". Wind direction: hold the vane in a known direction and choose it. The sensor knows 8 directions, so this is exact to 45 degrees.
 5.  Temperature, humidity, pressure: enter the value of a trusted instrument.
-6.  Rain: press "Test rain gauge" and tip the bucket by hand, or slowly pour measured water. The station switches test mode on and off itself, and tells whether the gauge passed. Poured water passes within 10%, or one tip for small amounts. From 20 tips on, it also offers a corrected multiplier. 100 ml on a 55 cm² funnel is 18 mm: mm = ml × 10 / cm².
-7.  End test mode.
+6.  Rain: press "Test rain gauge" and tip the bucket by hand, or slowly pour measured water. The station switches maintenance mode on and off itself, and tells whether the gauge passed. Poured water passes within 10%, or one tip for small amounts. From 20 tips on, it also offers a corrected multiplier. 100 ml on a 55 cm² funnel is 18 mm: mm = ml × 10 / cm².
+7.  End maintenance.
 
 ## Reading the data from other programs
 
@@ -168,7 +185,6 @@ For detailed connections and pin assignments, refer to the `wiring_diagram.txt` 
 | 17        | GPIO2     |
 | 16        | GPIO1     |
 | 15        | CFG SW (latching button) |
-| 4         | Rain sensor power |
 | EN        | RST SW (momentary button) |
 
 ## Connectors Wiring

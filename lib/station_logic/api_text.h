@@ -35,15 +35,16 @@ struct TApiData {
   float fYear;
   float fLastYear;
   // Status
-  bool bWindOk;
-  bool bClimateOk;
-  bool bPressureOk;
-  bool bRainOk;
+  const char *szState;       // for example "ERR_OPER"
+  const char *szStateReason; // "" = nothing to tell
+  const char *szStateSince;  // ISO 8601, "" = not known
+  uint8_t u8Checked; // k_u8Sensor... bits: fitted, and the station is not off
+  uint8_t u8Failing; // those of them that do not respond
   bool bTestMode;
   long nUploadAgeS; // -1 = no upload since the last restart
 };
 
-constexpr size_t k_nApiTextMax = 1800; // fits every answer
+constexpr size_t k_nApiTextMax = 2100; // fits every answer
 
 // Each writes a complete JSON object.
 void vApiReadings(const TApiData &stData, char *szOut, size_t nSize);

@@ -6,6 +6,7 @@
 #include "local_clock.h"
 #include "rain.h"
 #include "station.h"
+#include "station_mode.h"
 
 RTC_NOINIT_ATTR static THistory s_stHistory;
 static CMeanAverager s_oSpeed;
@@ -30,6 +31,9 @@ static void vFinishStep(uint32_t u32Step) {
   float fDirection = NAN;
   s_oSpeed.bTakeAverage(fSpeed);
   s_oDirection.bTakeAverage(fDirection);
+  const float fRain = fRainInStep(u32Step);
+  // Zero while nothing was counted does not mean that it was dry.
+  const bool bNoRain = g_stErrors.bRain || (!bRecording() && fRain == 0.0f);
   const float afValues[k_nHistoryValues] = {
       g_stErrors.bSht31 ? NAN : g_stReadings.fTemperatureC,
       g_stErrors.bSht31 ? NAN : g_stReadings.fHumidityPct,
@@ -37,7 +41,7 @@ static void vFinishStep(uint32_t u32Step) {
       fSpeed,
       s_fGust,
       fDirection,
-      g_stErrors.bRain ? NAN : fRainInStep(u32Step)};
+      bNoRain ? NAN : fRain};
   s_fGust = NAN;
   vHistoryAdd(s_stHistory, u32Step, afValues);
 }

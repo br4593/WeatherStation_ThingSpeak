@@ -17,7 +17,7 @@
 #include "rain_log.h"
 #include "settings.h"
 #include "station.h"
-#include "test_mode.h"
+#include "station_mode.h"
 #include "thingspeak_ca.h"
 
 static constexpr uint32_t k_u32SocketTimeoutS = 8;
@@ -203,11 +203,11 @@ static void vSendReadings() {
 }
 
 void vUploaderUpdate() {
-  if (!bNetworkOnline()) {
-    s_u32LastReplyMs = millis(); // offline time is not a ThingSpeak timeout
+  if (!bNetworkOnline() || !bRecording()) {
+    s_u32LastReplyMs = millis(); // time offline or paused is not a ThingSpeak timeout
     return;
   }
-  if (!bUploadConfigured() || WiFi.status() != WL_CONNECTED || bTestMode() ||
+  if (!bUploadConfigured() || WiFi.status() != WL_CONNECTED ||
       (s_bRequested && millis() - s_u32LastRequestMs < k_u32RequestGapMs)) {
     return;
   }

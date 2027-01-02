@@ -21,7 +21,7 @@ API = {
     "rain": {"time", "rain_measured_at"} | {f"rain_{p}_mm" for p in (
         "last_hour", "last_24h", "today", "yesterday", "this_week", "last_week", "this_month",
         "last_month", "this_year", "last_year")},
-    "status": {"time", "version", "wind_sensors_ok", "temperature_humidity_sensor_ok",
+    "status": {"time", "version", "state", "state_reason", "state_since", "wind_sensors_ok", "temperature_humidity_sensor_ok",
                "pressure_sensor_ok", "rain_sensor_ok", "test_mode", "last_upload_age_s"},
     "history": {"step_s", "fields", "points"},
     "all": {"readings", "rain", "status"},

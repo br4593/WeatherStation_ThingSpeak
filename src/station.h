@@ -21,13 +21,12 @@ struct TReadings {
   CMeasureTime oRainTime;
 };
 
+// True = no data from this sensor: it does not respond, is not fitted, or the station is off.
 struct TSensorErrors {
   bool bAds1115 = true;
   bool bSht31 = true;
   bool bBme280 = true;
   bool bRain = true;
-
-  bool bAny() const { return bAds1115 || bSht31 || bBme280 || bRain; }
 };
 
 extern TReadings g_stReadings;

@@ -8,6 +8,7 @@
 #include "local_clock.h"
 #include "settings.h"
 #include "station.h"
+#include "station_mode.h"
 #include "uploader.h"
 
 static constexpr uint8_t k_u8AdcRegConversion = 0x00;
@@ -83,20 +84,32 @@ static bool bStartBme280() {
   return bI2cProbe(g_stSettings.u32AddressBme280) && s_oBme280.begin(g_stSettings.u32AddressBme280);
 }
 
+// A sensor that is not fitted keeps its error flag, so nothing reads it.
 static void vProbeSensors() {
-  g_stErrors.bAds1115 = !bI2cProbe(g_stSettings.u32AddressAds1115);
-  g_stErrors.bSht31 =
-      g_stErrors.bSht31 ? !bStartSht31() : !bI2cProbe(g_stSettings.u32AddressSht31);
-  g_stErrors.bBme280 =
-      g_stErrors.bBme280 ? !bStartBme280() : !bI2cProbe(g_stSettings.u32AddressBme280);
+  const uint8_t u8Fitted = u8SensorsFitted();
+  if (u8Fitted & k_u8SensorWind) {
+    g_stErrors.bAds1115 = !bI2cProbe(g_stSettings.u32AddressAds1115);
+  }
+  if (u8Fitted & k_u8SensorClimate) {
+    g_stErrors.bSht31 =
+        g_stErrors.bSht31 ? !bStartSht31() : !bI2cProbe(g_stSettings.u32AddressSht31);
+  }
+  if (u8Fitted & k_u8SensorPressure) {
+    g_stErrors.bBme280 =
+        g_stErrors.bBme280 ? !bStartBme280() : !bI2cProbe(g_stSettings.u32AddressBme280);
+  }
 }
 
 static void vCheckSensors() {
+  if (!bMeasuring()) {
+    return;
+  }
   const bool bSht31WasDown = g_stErrors.bSht31;
   const bool bBme280WasDown = g_stErrors.bBme280;
 
   vProbeSensors();
-  if (g_stErrors.bAds1115 && g_stErrors.bSht31 && g_stErrors.bBme280) {
+  const bool bAnyFitted = (u8SensorsFitted() & ~k_u8SensorRain) != 0;
+  if (bAnyFitted && g_stErrors.bAds1115 && g_stErrors.bSht31 && g_stErrors.bBme280) {
     vI2cRecover(); // all at once points to the bus, not to the sensors
     vProbeSensors();
   }
@@ -104,9 +117,10 @@ static void vCheckSensors() {
   if ((bSht31WasDown && !g_stErrors.bSht31) || (bBme280WasDown && !g_stErrors.bBme280)) {
     s_bClimateDue = true; // recovered: do not wait for the next interval
   }
-  if (g_stErrors.bAny()) {
-    Serial.printf("Sensor errors: ADS1115=%d SHT31=%d BME280=%d rain=%d\n", g_stErrors.bAds1115,
-                  g_stErrors.bSht31, g_stErrors.bBme280, g_stErrors.bRain);
+  if (const uint8_t u8Failing = u8SensorsFailing()) {
+    Serial.printf("Sensor errors: ADS1115=%d SHT31=%d BME280=%d rain=%d\n",
+                  (u8Failing & k_u8SensorWind) != 0, (u8Failing & k_u8SensorClimate) != 0,
+                  (u8Failing & k_u8SensorPressure) != 0, (u8Failing & k_u8SensorRain) != 0);
   }
 }
 
@@ -156,6 +170,11 @@ void vSensorsRecheck() {
 void vSensorsRestart() {
   g_stErrors.bAds1115 = g_stErrors.bSht31 = g_stErrors.bBme280 = true;
   vSensorsRecheck();
+}
+
+void vSensorsStop() {
+  g_stErrors.bAds1115 = g_stErrors.bSht31 = g_stErrors.bBme280 = true;
+  vSensorsCorrect(stSensorsReadRaw(), g_stReadings); // all NAN
 }
 
 void vSensorsRefresh() { s_bClimateDue = true; }

@@ -8,7 +8,6 @@
 
 // ---- Pins ----
 constexpr uint8_t k_u8PinBuiltinLed = 2;
-constexpr uint8_t k_u8PinRainPower = 4; // HIGH = rain sensor powered
 constexpr uint8_t k_u8PinConfigButton = 15; // pressed = LOW
 constexpr uint8_t k_u8PinRedLed = 18;
 constexpr uint8_t k_u8PinGreenLed = 19;
@@ -33,8 +32,7 @@ constexpr uint32_t k_u32WindSampleMs = 1 * k_u32SecondMs;
 constexpr uint32_t k_u32RainSampleMs = 10 * k_u32SecondMs;
 constexpr uint32_t k_u32RainSaveMs = 5 * k_u32MinuteMs; // limits flash wear
 constexpr uint32_t k_u32RainSettleMs = 1000;
-constexpr uint32_t k_u32RainPowerOffMs = 500;
-constexpr uint32_t k_u32RainTestSampleMs = 1 * k_u32SecondMs; // in test mode
+constexpr uint32_t k_u32RainTestSampleMs = 1 * k_u32SecondMs; // in maintenance
 constexpr uint32_t k_u32NtpRetryMs = 1 * k_u32MinuteMs;
 constexpr uint32_t k_u32SerialReportMs = 1 * k_u32MinuteMs;
 

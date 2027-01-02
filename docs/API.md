@@ -88,7 +88,10 @@ A value and its time are `null` when its sensor does not respond. In the example
 ```json
 {
   "time": "2027-02-18T14:32:05+02:00",
-  "version": "1.4.0",
+  "version": "1.7.0",
+  "state": "ERR_OPER",
+  "state_reason": "pressure sensor",
+  "state_since": "2027-02-18T09:12:40+02:00",
   "wind_sensors_ok": true,
   "temperature_humidity_sensor_ok": true,
   "pressure_sensor_ok": false,
@@ -101,9 +104,23 @@ A value and its time are `null` when its sensor does not respond. In the example
 | Field | Meaning |
 |-------|---------|
 | `version` | Firmware version |
-| `..._ok` | `false` = the sensor does not respond |
-| `test_mode` | `true` = someone is testing the sensors. Live values may not be real weather |
+| `state` | State of the station, see below. From firmware 1.7.0 |
+| `state_reason` | The sensors that do not respond in `ERR_OPER`, or why it is a `FAULT`. Otherwise `null` |
+| `state_since` | When this state began. `null` = not known |
+| `..._ok` | `true` = the sensor works, `false` = it does not respond, `null` = it is marked as not fitted, or the station is off |
+| `test_mode` | `true` = the same as `state` `MAINT`: someone is working on the station. Live values may not be real weather |
 | `last_upload_age_s` | Seconds since the last successful ThingSpeak upload, `null` = none since the last restart |
+
+| `state` | Meaning |
+|---------|---------|
+| `INIT` | Just started, the sensors are not checked yet |
+| `OPER` | Every fitted sensor works |
+| `ERR_OPER` | At least one sensor does not respond. The others are still measured |
+| `FAULT` | No sensor responds, or none is fitted |
+| `MAINT` | Maintenance: uploads, rain counting and the wind history are paused |
+| `OFF` | Switched off by the admin: nothing is measured |
+
+`OPER`, `ERR_OPER` and `FAULT` change only after the new condition has lasted a minute. The `..._ok` fields change at once.
 
 ## GET /all
 
@@ -144,7 +161,7 @@ Shortened here: each object has all the fields described above.
 | `wind_gust_kmh` | The highest speed |
 | `rain_mm` | The rain that fell |
 
-Steps without data contain `null`. The history survives a restart, but not a power cut; after that, `points` starts empty. Wind and rain are not recorded in test mode.
+Steps without data contain `null`. The history survives a restart, but not a power cut; after that, `points` starts empty. Wind and rain are not recorded in maintenance mode, and nothing is recorded while the station is off.
 
 ## Errors and timing
 

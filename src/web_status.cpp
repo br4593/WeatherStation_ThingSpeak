@@ -9,7 +9,7 @@
 #include "rain_log.h"
 #include "settings.h"
 #include "station.h"
-#include "test_mode.h"
+#include "station_mode.h"
 #include "uploader.h"
 #include "version.h"
 #include "web_auth.h"
@@ -46,7 +46,7 @@ static void vHandleStatus() {
   String strJson = "{";
   strJson.reserve(1024);
   vAddText(strJson, "version", k_szVersion);
-  vAddInteger(strJson, "test", static_cast<long>(u32TestSecondsLeft()));
+  vAddState(strJson);
   vAddInteger(strJson, "wifi", oWifiSignal().u8GetLevel()); // the level only, no details
   TLocalTime stLocal;
   const bool bTime = bGetLocalTime(stLocal);
@@ -116,6 +116,19 @@ static void vAddRainLog(String &strJson) {
   vAddInteger(strJson, "logStatus", nLastLogStatus());
 }
 
+// Newest first: [time, state, sensors that caused it]
+static void vAddStates(String &strJson) {
+  String strList = "[";
+  for (uint32_t i = 0; const TStateChange *pstChange = pstStateLogGet(stStateLog(), i); i++) {
+    char szItem[32];
+    snprintf(szItem, sizeof(szItem), "%s[%lu,%u,%u]", i > 0 ? "," : "",
+             static_cast<unsigned long>(pstChange->u32Epoch),
+             static_cast<unsigned>(pstChange->eState), static_cast<unsigned>(pstChange->u8Failing));
+    strList += szItem;
+  }
+  vAddJson(strJson, "states", (strList + "]").c_str());
+}
+
 static void vHandleSystem() {
   String strJson = "{";
   strJson.reserve(2048);
@@ -132,6 +145,8 @@ static void vHandleSystem() {
   vAddText(strJson, "ip", WiFi.localIP().toString().c_str());
   vAddText(strJson, "host", k_szStationHostName);
   vAddText(strJson, "time", strLocalTime().c_str());
+  vAddState(strJson);
+  vAddStates(strJson);
   vAddUploads(strJson);
   vAddRainLog(strJson);
   strJson += "}";

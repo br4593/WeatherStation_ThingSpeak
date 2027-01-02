@@ -11,18 +11,28 @@
 #include "sensors.h"
 #include "settings.h"
 #include "station.h"
-#include "test_mode.h"
+#include "station_mode.h"
 #include "uploader.h"
 #include "version.h"
 #include "web.h"
 #include "wind.h"
 
 static void vPrintReport() {
-  Serial.printf("%s | %.1f C, %.1f %%, %.2f hPa | wind %.1f km/h from %.0f deg | rain %.2f mm | "
-                "free memory %u\n",
-                strLocalTime().c_str(), g_stReadings.fTemperatureC, g_stReadings.fHumidityPct,
-                g_stReadings.fPressureHpa, g_stReadings.fWindSpeedKmph,
+  Serial.printf("%s | %s | %.1f C, %.1f %%, %.2f hPa | wind %.1f km/h from %.0f deg | "
+                "rain %.2f mm | free memory %u\n",
+                strLocalTime().c_str(), szStationState(eStationState()), g_stReadings.fTemperatureC,
+                g_stReadings.fHumidityPct, g_stReadings.fPressureHpa, g_stReadings.fWindSpeedKmph,
                 g_stReadings.fWindDirectionDeg, g_stReadings.fRainTodayMm, ESP.getFreeHeap());
+}
+
+static ELedMode eStateLight() {
+  switch (eStationState()) {
+  case EStationState::ErrOper: return ELedMode::Blink;
+  case EStationState::Fault: return ELedMode::FastBlink;
+  case EStationState::Maintenance: return ELedMode::DoubleBlink;
+  case EStationState::Off: return ELedMode::Flash;
+  default: return ELedMode::On;
+  }
 }
 
 void setup() {
@@ -34,6 +44,7 @@ void setup() {
   vSettingsBegin(); // everything below uses the settings
   vLedsBegin();
   vClockSetTimezone();
+  vStationModeBegin(); // before the sensors: they stay off if the station is off
   vRainLogBegin();
   vHistoryLogBegin();
   vRainBegin(); // powers the rain sensor, which shares the I2C bus
@@ -51,15 +62,15 @@ void loop() {
   vWatchdogFeed();
   vNetworkUpdate();
   vWebUpdate();
-  vTestModeUpdate();
   vClockUpdate();
   vSensorsUpdate();
   vWindUpdate();
   vRainUpdate();
   vHistoryLogUpdate();
+  vStationModeUpdate();
   vI2cScanUpdate();
   vUploaderUpdate();
-  vSetRedLed(g_stErrors.bAny() ? ELedMode::Blink : ELedMode::On);
+  vSetRedLed(eStateLight());
 
   if (bIntervalElapsed(s_u32LastReportMs, k_u32SerialReportMs)) {
     vPrintReport();
@@ -68,7 +79,7 @@ void loop() {
     s_bFirmwareConfirmed = true;
     vFirmwareConfirm();
   }
-  if (bNetworkOnline() && g_stSettings.u32RestartHours != 0 && !bTestMode() &&
+  if (bNetworkOnline() && g_stSettings.u32RestartHours != 0 && !bMaintenance() &&
       millis() >= g_stSettings.u32RestartHours * 60 * k_u32MinuteMs) {
     vRestartStation("routine restart");
   }

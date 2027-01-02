@@ -9,5 +9,7 @@ void vAddNumber(String &strJson, const char *szName, float fValue);      // NAN 
 void vAddInteger(String &strJson, const char *szName, long nValue);
 void vAddBool(String &strJson, const char *szName, bool bValue);
 void vAddText(String &strJson, const char *szName, const char *szText);
+// The state of the station and of its sensors, which several pages show
+void vAddState(String &strJson);
 
 #endif // WEB_JSON_H

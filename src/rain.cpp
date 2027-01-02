@@ -12,7 +12,7 @@
 #include "rain_log.h"
 #include "settings.h"
 #include "station.h"
-#include "test_mode.h"
+#include "station_mode.h"
 #include "uploader.h"
 
 static constexpr char k_szStorageName[] = "rain";
@@ -31,6 +31,9 @@ static uint32_t s_u32Counter = 0;
 static uint32_t s_u32Tips = 0;
 static uint32_t s_u32TestUnits = 0;
 static uint32_t s_u32TestTips = 0;
+static bool s_bSampled = false;     // since the start, or since vRainResume()
+static bool s_bCounterKnown = false; // s_u32Counter and s_u32Tips are from this gauge run
+static bool s_bSkipNext = false;     // the next counter is where counting starts
 static uint32_t s_u32LastSampleMs = 0;
 static uint32_t s_u32LastSaveMs = 0;
 
@@ -117,11 +120,10 @@ static void vStore() {
   oStorage.end();
 }
 
+static bool bGaugeInUse() { return bMeasuring() && (u8SensorsFitted() & k_u8SensorRain) != 0; }
+
 void vRainBegin() {
-  digitalWrite(k_u8PinRainPower, HIGH);
-  pinMode(k_u8PinRainPower, OUTPUT);
-  digitalWrite(k_u8PinRainPower, HIGH);
-  delay(k_u32RainSettleMs); // the sensor shares the I2C bus: let it start before any access
+  delay(k_u32RainSettleMs); // the sensor got power together with the ESP32: let it start
   s_oTracker.vConfigure(g_stSettings.u32FirstWeekday, g_stSettings.u32RainPeriodMinutes,
                         static_cast<ERainUpload>(g_stSettings.u32RainUpload));
   vLoad();
@@ -133,8 +135,8 @@ static void vLogFinished() {
   if (!s_oTracker.bGetFinished(stEntry)) {
     return;
   }
-  // Without a working sensor, zero does not mean that it was dry.
-  const bool bNoData = g_stErrors.bRain && stEntry.u32Units == 0;
+  // Without a working sensor or without counting, zero does not mean that it was dry.
+  const bool bNoData = (g_stErrors.bRain || !bRecording()) && stEntry.u32Units == 0;
   if (g_stSettings.u32FieldRain == 0 || bNoData || oRainLog().bAppend(stEntry)) {
     s_oTracker.vOnUploaded(stEntry.u32Units);
     vStore();
@@ -142,8 +144,10 @@ static void vLogFinished() {
 }
 
 static void vAddTestCounts(uint32_t u32Counter) {
-  s_u32TestUnits += u32CounterIncrease(s_u32Counter, u32Counter);
-  if (u32Counter != s_u32Counter) {
+  if (s_bCounterKnown) { // not after a restart: the increase is not known then
+    s_u32TestUnits += u32CounterIncrease(s_u32Counter, u32Counter);
+  }
+  if (!s_bCounterKnown || u32Counter != s_u32Counter) {
     s_oTracker.vSkipCounter(u32Counter);
     vStore(); // a restart during the test must not count this water
   }
@@ -151,7 +155,8 @@ static void vAddTestCounts(uint32_t u32Counter) {
 
 static void vSample() {
   uint32_t u32Counter = 0;
-  g_stErrors.bRain = !bReadCounter(I2C_REG_CUMULATIVE_RAINFALL, u32Counter);
+  g_stErrors.bRain = !bGaugeInUse() || !bReadCounter(I2C_REG_CUMULATIVE_RAINFALL, u32Counter);
+  s_bSampled = true;
 
   TLocalTime stTime;
   if (bGetLocalTime(stTime)) {
@@ -163,7 +168,11 @@ static void vSample() {
   }
 
   if (!g_stErrors.bRain) {
-    if (bTestMode()) {
+    if (s_bSkipNext) {
+      s_bSkipNext = false;
+      s_oTracker.vSkipCounter(u32Counter);
+      vStore();
+    } else if (bMaintenance()) {
       vAddTestCounts(u32Counter);
     } else {
       s_oTracker.vAddCounter(u32Counter);
@@ -173,8 +182,11 @@ static void vSample() {
   }
   uint32_t u32Tips = 0;
   if (!g_stErrors.bRain && bReadCounter(I2C_REG_RAW_DATA, u32Tips)) {
-    s_u32TestTips += u32CounterIncrease(s_u32Tips, u32Tips);
+    if (s_bCounterKnown) {
+      s_u32TestTips += u32CounterIncrease(s_u32Tips, u32Tips);
+    }
     s_u32Tips = u32Tips;
+    s_bCounterKnown = true;
   }
   g_stReadings.fRainTodayMm = g_stErrors.bRain || !s_oTracker.bTimeKnown()
                                   ? NAN
@@ -182,8 +194,8 @@ static void vSample() {
 }
 
 void vRainUpdate() {
-  const uint32_t u32SampleMs = bTestMode() ? k_u32RainTestSampleMs : k_u32RainSampleMs;
-  if (bIntervalElapsed(s_u32LastSampleMs, u32SampleMs)) {
+  const uint32_t u32SampleMs = bMaintenance() ? k_u32RainTestSampleMs : k_u32RainSampleMs;
+  if (!s_bSampled || bIntervalElapsed(s_u32LastSampleMs, u32SampleMs)) {
     vSample();
   }
   if (bIntervalElapsed(s_u32LastSaveMs, k_u32RainSaveMs)) {
@@ -202,14 +214,16 @@ void vRainTestBegin() {
   s_u32TestTips = 0;
 }
 
-void vRainRestartSensor() {
-  vRainSave();
-  digitalWrite(k_u8PinRainPower, LOW);
-  delay(k_u32RainPowerOffMs);
-  digitalWrite(k_u8PinRainPower, HIGH);
-  delay(k_u32RainSettleMs);
+void vRainPause() { vSample(); } // marks the gauge as having no data
+
+void vRainResume() {
+  s_bSampled = false;
+  s_bCounterKnown = false;
+  s_bSkipNext = true; // the gauge has power all the time, so it went on counting
   vSample();
 }
+
+bool bRainChecked() { return s_bSampled; }
 
 TRainTest stRainGetTest() {
   return {s_u32Counter, s_u32Tips, s_u32TestTips, s_u32TestUnits / k_fRainUnitsPerMm};

@@ -18,6 +18,8 @@
 #define FIELD_SETTING(key, label, member)                                                       \
   CHOICE_SETTING(key, k_szThingSpeak, label, member, 8,                                         \
                  "Do not upload|Field 1|Field 2|Field 3|Field 4|Field 5|Field 6|Field 7|Field 8", "")
+#define FITTED_SETTING(key, label, member)                                                      \
+  CHOICE_SETTING(key, k_szHardware, label, member, 1, "Fitted|Not fitted", "")
 
 #define DEGREE "\xC2\xB0" // the degree sign in UTF-8
 
@@ -28,7 +30,7 @@ static const char k_szThingSpeak[] = "ThingSpeak";
 static const char k_szCalibration[] = "Calibration";
 static const char k_szRain[] = "Rain totals";
 static const char k_szTiming[] = "Timing";
-static const char k_szHardware[] = "Lights and sensor addresses";
+static const char k_szHardware[] = "Lights and sensors";
 
 const TSettingInfo k_astSettings[] = {
     TEXT_SETTING("web_user", k_szAccess, "Login name", ESettingType::Text, szWebUser, 1, ""),
@@ -112,6 +114,10 @@ const TSettingInfo k_astSettings[] = {
                    u32AddressSht31, 0x44, 0x45, "", ""),
     NUMBER_SETTING("a_bme", k_szHardware, "Pressure sensor (BME280)", ESettingType::Hex,
                    u32AddressBme280, 0x76, 0x77, "", ""),
+    FITTED_SETTING("x_wind", "Wind sensors", u32NoWind),
+    FITTED_SETTING("x_climate", "Temperature and humidity sensor", u32NoClimate),
+    FITTED_SETTING("x_press", "Air pressure sensor", u32NoPressure),
+    FITTED_SETTING("x_rain", "Rain gauge", u32NoRain),
 };
 const size_t k_nSettingCount = sizeof(k_astSettings) / sizeof(k_astSettings[0]);
 

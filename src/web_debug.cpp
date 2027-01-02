@@ -10,7 +10,7 @@
 #include "sensors.h"
 #include "settings.h"
 #include "station.h"
-#include "test_mode.h"
+#include "station_mode.h"
 #include "web_auth.h"
 #include "web_json.h"
 #include "wind.h"
@@ -83,7 +83,7 @@ static void vHandleData() {
   String strJson = "{";
   strJson.reserve(1024);
   vAddText(strJson, "token", szWebToken());
-  vAddInteger(strJson, "test", static_cast<long>(u32TestSecondsLeft()));
+  vAddState(strJson);
   vAddWind(strJson);
   vAddClimate(strJson);
   vAddRain(strJson);
@@ -138,8 +138,8 @@ static void vPropose(const char *szKey, float fValue) {
 }
 
 static void vCalculateWind(const String &strWhat) {
-  if (!bTestMode()) {
-    vReply(false, "Start test mode first.");
+  if (!bMaintenance()) {
+    vReply(false, "Start maintenance mode first.");
     return;
   }
   if (strWhat == "wind_zero") {
@@ -201,8 +201,8 @@ static void vRainTestResult() {
   const bool bWater = s_pServer->arg("how") == "water";
   float fValue = 0.0f;
   float fFunnelCm2 = 0.0f;
-  if (!bTestMode()) {
-    vReply(false, "Test mode has ended. Please start the test again.");
+  if (!bMaintenance()) {
+    vReply(false, "Maintenance mode has ended. Please start the test again.");
     return;
   }
   if (!bArgNumber("value", 1, 100000, fValue) ||
@@ -272,8 +272,8 @@ static void vRainTestResult() {
 // "All" needs a word that nobody sends by accident.
 static void vRainReset() {
   const String strWhat = s_pServer->arg("what");
-  if (bTestMode()) {
-    vReply(false, "End test mode first.");
+  if (bMaintenance()) {
+    vReply(false, "End maintenance mode first.");
     return;
   }
   const bool bAll = strWhat == "all";
@@ -365,12 +365,19 @@ static void vApply() {
     vReply(false, String("Nothing was saved. ") + szConflict);
     return;
   }
+  if (strKey == "a_ads") { // whoever chooses a sensor's address has that sensor
+    stNew.u32NoWind = 0;
+  } else if (strKey == "a_sht") {
+    stNew.u32NoClimate = 0;
+  } else if (strKey == "a_bme") {
+    stNew.u32NoPressure = 0;
+  }
   if (!bStore(stNew)) {
     return;
   }
   if (strKey.startsWith("a_")) {
     vSensorsRestart();
-    vReply(true, g_stErrors.bAds1115 || g_stErrors.bSht31 || g_stErrors.bBme280
+    vReply(true, (u8SensorsFailing() & ~k_u8SensorRain) != 0
                      ? "Saved, but at least one sensor does not respond."
                      : "Saved and in use.");
     return;
@@ -379,39 +386,63 @@ static void vApply() {
   vReply(true, "Saved and in use.");
 }
 
+// 15 minutes, 1 hour or 4 hours. Without a number, for the rain gauge test, a longer time that
+// is already running is kept.
+static void vStartMaintenance() {
+  const String strMinutes = s_pServer->arg("minutes");
+  if (!strMinutes.isEmpty() && strMinutes != "15" && strMinutes != "60" && strMinutes != "240") {
+    vReply(false, "Choose how long maintenance takes.");
+    return;
+  }
+  vMaintenanceStart(strMinutes.toInt());
+  vReply(true, "Maintenance mode is on. Counting from zero.");
+}
+
 static void vHandleAction() {
   if (!bWebTokenValid()) {
     vReply(false, "This page is out of date. Please reload it.");
     return;
   }
   const String strDo = s_pServer->arg("do");
+  if (strDo == "switch_on") {
+    const bool bOk = bStationSwitchOn();
+    vReply(bOk, bOk ? "The station is on." : "The station could not store this. Please try again.");
+    return;
+  }
+  if (strDo == "switch_off") {
+    const bool bOk = bStationSwitchOff();
+    vReply(bOk, bOk ? "The station is off." : "The station could not store this. Please try again.");
+    return;
+  }
+  // Settings can be changed and rain can be reset while the station is off.
+  const bool bNeedsSensors = strDo != "rain_reset" && strDo != "apply" &&
+                             !strDo.startsWith("range_");
+  if (!bMeasuring() && bNeedsSensors) {
+    vReply(false, "The station is off. Switch it on first.");
+    return;
+  }
   if (strDo == "test_start") {
-    vTestModeStart();
-    vReply(true, "Test mode is on. Counting from zero.");
+    vStartMaintenance();
   } else if (strDo == "test_stop") {
-    vTestModeStop();
-    vReply(true, "Test mode is off.");
+    vMaintenanceStop();
+    vReply(true, "Maintenance mode is off.");
   } else if (strDo == "check") {
     vSensorsRecheck();
-    vReply(true, g_stErrors.bAny() ? "Checked: at least one sensor has an error."
+    vReply(true, u8SensorsFailing() != 0 ? "Checked: at least one sensor has an error."
                                    : "Checked: all sensors respond.");
   } else if (strDo == "scan") {
     vI2cScanStart();
     vReply(true, "Scanning.");
-  } else if (strDo == "rain_restart") {
-    vRainRestartSensor();
-    vReply(!g_stErrors.bRain, g_stErrors.bRain ? "The rain sensor does not respond."
-                                               : "The rain sensor restarted.");
   } else if (strDo == "rain_result") {
     vRainTestResult();
   } else if (strDo == "rain_reset") {
     vRainReset();
   } else if (strDo == "zero_start") {
-    if (bTestMode()) {
+    if (bMaintenance()) {
       vWindZeroStart();
       vReply(true, "Measuring for 10 seconds.");
     } else {
-      vReply(false, "Start test mode first.");
+      vReply(false, "Start maintenance mode first.");
     }
   } else if (strDo == "calculate") {
     vCalculate();

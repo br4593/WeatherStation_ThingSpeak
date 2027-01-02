@@ -25,7 +25,7 @@ header{background:var(--sea);color:#fff}header .in{display:flex;align-items:cent
 nav{display:flex;gap:4px}nav a{display:flex;align-items:center;gap:7px;color:#fff;text-decoration:none;min-height:44px;padding:6px 13px;border-radius:10px;font-weight:600;font-size:15px}
 nav a[aria-current]{background:#fff;color:#0a4f66}nav .lock{width:13px;height:13px;stroke-width:2.4;opacity:.8}
 .note{padding-block:12px;font-weight:600;display:none}.note .in{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}.note.on{display:block}
-#test{background:var(--hot);color:#2b0d04}#test button{margin-inline-start:auto;background:#2b0d04;color:#fff}#lost{background:#ffe2dc;color:#7d1710}#mode{background:var(--soft);padding-block:6px}#mode button{margin-inline-start:auto}#mode small{font-weight:400}
+#test{background:var(--hot);color:#2b0d04}#test button{margin-inline-start:auto;background:#2b0d04;color:#fff}#state{background:#ffe2dc;color:#7d1710}#state.off{background:var(--soft);color:var(--ink)}#state code{font-weight:700}#state button{margin-inline-start:auto}.badge{display:inline-block;padding:2px 10px;border-radius:7px;font:700 14px/1.5 ui-monospace,Consolas,monospace;background:var(--ok);color:var(--bg)}.badge.no{background:var(--bad)}.badge.calm{background:var(--dim)}#lost{background:#ffe2dc;color:#7d1710}#mode{background:var(--soft);padding-block:6px}#mode button{margin-inline-start:auto}#mode small{font-weight:400}
 main>section{display:none}main>section.on{display:block}
 .sky{background:linear-gradient(#0a4f66,#1c87a0 62%,#7cc9cd);color:#fff;position:relative;overflow:hidden}
 @media(prefers-color-scheme:dark){.sky{background:linear-gradient(#082735,#0e4c61 62%,#2c7f8b)}}
@@ -44,7 +44,7 @@ details.units{margin:22px 0}summary{cursor:pointer;min-height:44px;display:flex;
 .head{padding-block:34px 20px}.head p{margin-top:8px;max-width:64ch;color:var(--dim)}
 .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px;align-items:start}
 .sens{border-top:2px solid var(--ink);padding-block:20px 30px}.sens>h2{display:flex;align-items:center;gap:10px}.sens>h2 svg{width:26px;height:26px}
-.st{flex:none;margin-inline-start:auto;font-size:14px;font-weight:600;letter-spacing:0;color:var(--ok)}.st.no{color:var(--bad)}.sens .big{margin:10px 0 2px}
+.st{flex:none;margin-inline-start:auto;font-size:14px;font-weight:600;letter-spacing:0;color:var(--ok)}.st.no{color:var(--bad)}.st.calm,.now .fault.calm{color:var(--dim)}.sens .big{margin:10px 0 2px}
 ol{margin:16px 0 0;padding-inline-start:22px}ol li{padding:0 0 16px 6px}ol li::marker{font-weight:700}li p{margin-bottom:8px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}.row>label,.row>.f{flex:1 1 110px}
 .f{display:block}.f>span{display:block;font-weight:600;font-size:15px;margin-bottom:4px}.f small{display:block;margin-top:4px}.u{position:relative;display:block}.u em{position:absolute;inset-inline-end:13px;top:11px;font-style:normal;color:var(--dim);pointer-events:none}.u input{padding-inline-end:var(--p,14px)}
@@ -99,7 +99,8 @@ svg,.plot{direction:ltr}[dir=rtl] .tip{direction:rtl}[dir=rtl] h1,[dir=rtl] h2{l
 <symbol id="ruler" viewBox="0 0 24 24"><path d="M3 8h18v8H3ZM7 8v4M11 8v3M15 8v4M19 8v3"/></symbol>
 </defs></svg>
 <header><div class="in"><a class="brand" href="/"><svg aria-hidden="true"><use href="#logo"/></svg>Rodoy Family Weather Station</a><nav id="nav" aria-label="Main"></nav><button id="sig"></button><button id="lang" translate="no"></button></div></header>
-<div class="note" id="test" role="status"><div class="in"><span>Test mode is on: uploads and rain counting are paused. <span id="left"></span> left.</span><button class="adm" id="testEnd">End test mode</button></div></div>
+<div class="note" id="test" role="status"><div class="in"><span>Maintenance mode is on: uploads and rain counting are paused. <span id="left"></span> left.</span><button class="adm" id="testEnd">End maintenance</button></div></div>
+<div class="note" id="state" role="status"><div class="in"><span id="stateText"></span><button class="adm" id="switchOn">Switch the station on</button></div></div>
 <div class="note" id="mode"><div class="in"><span><svg class="i" aria-hidden="true"><use href="#lock"/></svg> Admin mode</span><small id="ends"></small><button class="alt" id="logout">Log out</button></div></div>
 <div class="note" id="lost" role="status"><div class="in">The station is busy or offline. Showing the last values and trying again.</div></div>
 <main>
@@ -116,14 +117,14 @@ svg,.plot{direction:ltr}[dir=rtl] .tip{direction:rtl}[dir=rtl] h1,[dir=rtl] h2{l
 
 <section id="p-sensors"><div class="in"><div class="head"><h1 id="sh">Sensors</h1><p class="pub">Live readings and the state of each sensor.</p><p class="adm">Check each sensor and correct its readings. Every change is shown first and saved only after you confirm.</p></div>
 <div class="row pub" style="padding-bottom:28px"><a class="btn" href="/debug"><svg class="i"><use href="#lock"/></svg>Calibrate sensors</a></div>
-<div class="row adm" style="padding-bottom:28px"><button id="testStart">Start test mode</button><button class="alt" data-do="check">Check sensors again</button><a class="btn alt" href="/devices">Connected devices</a></div>
+<div class="row adm" style="padding-bottom:28px"><label class="f" for="minutes" style="flex:0 1 150px"><span>Maintenance for</span><select id="minutes"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></label><button id="testStart">Start maintenance</button><button class="alt" id="switchOff">Switch the station off…</button><button class="alt" data-do="check">Check sensors again</button><a class="btn alt" href="/devices">Connected devices</a></div>
 <div class="cols"><div>
 <article class="sens"><h2><svg class="i"><use href="#wind"/></svg>Wind speed<span class="st" id="s-wind"></span></h2><div class="live"><svg class="pic" id="g-wind" viewBox="0 0 120 120" aria-hidden="true"></svg><div><p class="big" id="v-wind"></p></div></div>
 <div class="adm"><small id="wr"></small>
 <ol><li><p><b>Choose the sensor's output range</b></p><div class="row"><label class="f" for="preset"><span>Output type</span><select id="preset"><option value="0,5">0–5 V</option><option value="1,5">1–5 V</option><option value="">Custom</option></select></label><label class="f" for="vmin"><span>Calm air</span><span class="u" style="--p:32px"><input id="vmin" inputmode="decimal"><em>V</em></span></label><label class="f" for="vmax"><span>Full scale</span><span class="u" style="--p:32px"><input id="vmax" inputmode="decimal"><em>V</em></span></label><label class="f" for="smax"><span>Top speed</span><span class="u" style="--p:48px"><input id="smax" inputmode="decimal"><em>m/s</em></span></label><button id="range">Change range</button></div><small>A new range replaces a measured zero point.</small></li>
-<li><p><b>Set the zero point.</b> Hold the cups still for 10 seconds.</p><div class="row" style="align-items:center"><button class="alt tm" id="zero">Measure calm air</button><small id="zs"></small><small class="need">Needs test mode</small></div></li></ol></div><small>Analogue sensor on ADS1115, input A1</small></article>
+<li><p><b>Set the zero point.</b> Hold the cups still for 10 seconds.</p><div class="row" style="align-items:center"><button class="alt tm" id="zero">Measure calm air</button><small id="zs"></small><small class="need">Needs maintenance mode</small></div></li></ol></div><small>Analogue sensor on ADS1115, input A1</small></article>
 <article class="sens"><h2><svg class="i"><use href="#dir"/></svg>Wind direction<span class="st" id="s-dir"></span></h2><div class="live"><svg class="pic" id="g-dir" viewBox="0 0 120 120" aria-hidden="true"></svg><div><p class="big" id="v-dir"></p></div></div>
-<div class="adm"><small id="dr"></small><ol><li><p><b>Hold the vane in a known direction</b>, then choose it.</p><div class="row"><label class="f" for="known"><span>It points to</span><select id="known"></select></label><button class="alt tm" data-cal="direction" data-from="known">Calibrate</button></div><small>Exact to 45°. <span class="need">Needs test mode.</span></small></li></ol></div><small>Analogue sensor on ADS1115, input A0</small></article>
+<div class="adm"><small id="dr"></small><ol><li><p><b>Hold the vane in a known direction</b>, then choose it.</p><div class="row"><label class="f" for="known"><span>It points to</span><select id="known"></select></label><button class="alt tm" data-cal="direction" data-from="known">Calibrate</button></div><small>Exact to 45°. <span class="need">Needs maintenance mode.</span></small></li></ol></div><small>Analogue sensor on ADS1115, input A0</small></article>
 </div><div>
 <article class="sens"><h2><svg class="i"><use href="#thermo"/></svg>Temperature & humidity<span class="st" id="s-clim"></span></h2><div class="live"><svg class="pic" id="g-temp" viewBox="0 0 120 120" aria-hidden="true"></svg><svg class="pic" id="g-hum" viewBox="0 0 120 120" aria-hidden="true"></svg><div><p class="big" id="v-clim"></p></div></div>
 <div class="adm"><small id="cr"></small><div class="row" style="margin-top:14px"><label class="f" for="kt"><span>True temperature</span><span class="u" style="--p:36px"><input id="kt" inputmode="decimal"><em>°C</em></span></label><button class="alt" data-cal="temperature" data-from="kt">Calibrate</button></div><div class="row" style="margin:14px 0 4px"><label class="f" for="kh"><span>True humidity</span><span class="u" style="--p:32px"><input id="kh" inputmode="decimal"><em>%</em></span></label><button class="alt" data-cal="humidity" data-from="kh">Calibrate</button></div><p class="dim" style="margin-bottom:12px">From a trusted instrument beside the station.</p></div><small>SHT31 sensor</small></article>
@@ -135,7 +136,7 @@ svg,.plot{direction:ltr}[dir=rtl] .tip{direction:rtl}[dir=rtl] h1,[dir=rtl] h2{l
 <div class="row" style="margin:14px 0"><label class="f" for="nt0" id="w-tips"><span>Tips you make</span><input id="nt0" inputmode="numeric" value="10"></label><label class="f" for="ml" id="w-ml" hidden><span>Water poured</span><span class="u" style="--p:36px"><input id="ml" inputmode="decimal"><em>ml</em></span></label><label class="f" for="cm" id="w-cm" hidden><span>Funnel opening</span><span class="u" style="--p:46px"><input id="cm" inputmode="decimal"><em>cm²</em></span></label></div>
 <p id="rh"></p><div class="row" style="margin:14px 0"><button id="rgo">Start counting</button><button class="alt" id="rx">Cancel</button></div></div>
 <div id="ro" role="status"></div>
-<button class="alt" data-do="rain_restart" style="margin-bottom:14px">Restart rain gauge</button><br></div><small>Tipping-bucket sensor</small></article>
+</div><small>Tipping-bucket sensor</small></article>
 </div></div></div></section>
 
 <section id="p-settings"><div class="in"><div class="head"><h1>Settings</h1><p>Passwords and keys are never shown. Leave them blank to keep the current ones.</p></div><form id="form" novalidate><p id="fl">Loading…</p></form></div>
@@ -150,9 +151,10 @@ svg,.plot{direction:ltr}[dir=rtl] .tip{direction:rtl}[dir=rtl] h1,[dir=rtl] h2{l
 <section id="p-system"><div class="in"><div class="head"><h1>System</h1></div>
 <div class="ver"><svg aria-hidden="true"><use href="#logo"/></svg><div><b id="ver">Version</b><span id="build"></span></div><a class="btn" href="/update"><svg class="i"><use href="#up"/></svg>Update firmware</a></div>
 <div class="cols"><div><h2>Station</h2><div class="sigbox" id="sb"></div><dl id="sys"></dl></div><div><h2>Uploads to ThingSpeak</h2><dl id="ups"></dl></div></div>
+<h2 style="margin:36px 0 4px">Changes of state</h2><p class="dim">The last 10 changes. They are kept over restarts, but not over a power cut.</p><table><thead><tr><th>Time<th>State<th>Reason</thead><tbody id="states"></tbody></table>
 <h2 style="margin:36px 0 4px">Recent uploads</h2><p class="dim">The last 20 attempts. They are kept over restarts, but not over a power cut.</p><table><thead><tr><th>Time<th>What<th>Took<th>Result</thead><tbody id="log"></tbody></table></div></section>
 </main>
-<footer><div class="in"><small>Rodoy Family Weather Station<span id="fv"></span></small><small id="foot"></small></div></footer>
+<footer><div class="in"><small>Rodoy Family Weather Station<span id="fv"></span></small><span class="badge" id="badge" translate="no" hidden></span><small id="foot"></small></div></footer>
 <dialog id="dlg" aria-labelledby="dt"><h2 id="dt"></h2><p id="dp"></p><div class="row"><button class="alt" id="no">Cancel</button><button id="yes">Save</button></div></dialog>
 <dialog id="rd" aria-labelledby="rdt"><h2 id="rdt">Reset rain</h2><div class="pick"><label><input type="radio" name="rw" value="today" checked><span><b>Today's rain</b><small>For water that was not rain. It is also taken off this week, month and year.</small></span></label><label><input type="radio" name="rw" value="all"><span><b>All rain data</b><small>For a new gauge or a new location. Rain that waits for its upload is deleted too.</small></span></label></div>
 <p id="rl"></p><label class="f" id="w-rc" for="rc" hidden style="margin-top:14px"><span>Type RESET to confirm</span><input id="rc" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><p class="dim">This cannot be undone. Values already on ThingSpeak stay there.</p><div class="row"><button class="alt" id="rn">Cancel</button><button id="ry">Reset</button></div></dialog>
@@ -385,20 +387,43 @@ function drawCompass(){
   const letters=[['N',200,76],['E',333,208],['S',200,340],['W',67,208]].map(([t,x,y])=>`<text x="${x}" y="${y}" text-anchor="middle" fill="#fff" font-size="24" font-weight="700">${t}</text>`).join('');
   $('compass').innerHTML=`<circle cx="200" cy="200" r="178" fill="#083a4c" opacity=".55"/><circle cx="200" cy="200" r="178" fill="none" stroke="#fff" stroke-width="2.5"/>${ticks}${letters}<g id="vane"><path d="M200 50 226 108H208V292L226 318V350L200 332 174 350V318L192 292V108H174Z" fill="#ff7048"/><path d="M200 50 226 108H208V292L226 318V350L200 332Z" fill="#d94e28"/></g><circle cx="200" cy="200" r="72" fill="#fff"/><text id="cs" x="200" y="210" text-anchor="middle" fill="#10242c" font-size="50" font-weight="700"></text><text id="cu" x="200" y="238" text-anchor="middle" fill="#4d636c" font-size="20" font-weight="600"></text>`;
 }
+// ---- State of the station ----
+const stateNames=['INIT','OPER','ERR_OPER','FAULT','MAINT','OFF'],OFF=5;
+const WIND=1,CLIMATE=2,PRESSURE=4,RAIN=8;
+const sensorNames=[[WIND,'Wind sensors'],[CLIMATE,'Temperature sensor'],[PRESSURE,'Pressure sensor'],[RAIN,'Rain gauge']];
+// Why a sensor is silent on purpose, or '' if it should answer
+const silent=(d,sensor)=>d.state===OFF?'Switched off':d.fitted&sensor?'':'Not fitted';
+// Every name is an element of its own, so that each is translated
+const reason=(state,why)=>state===3?`<span>${why?'No sensor responds. Check the power and the sensor cable.':'No sensor is fitted.'}</span>`:
+  state===2?'<span>Not responding:</span> '+sensorNames.filter(([b])=>why&b).map(([,n])=>`<span>${n}</span>`).join(', '):
+  state===OFF?'<span>The station is off. Nothing is measured or uploaded.</span>':'';
+const badgeClass=state=>'badge'+(state===2||state===3?' no':state===1?'':' calm');
+let stateShown='';
+function drawState(d){
+  const now=d.state+','+d.why;
+  if(now===stateShown)return;
+  stateShown=now;
+  $('badge').hidden=false;$('badge').textContent=stateNames[d.state];$('badge').className=badgeClass(d.state);
+  const text=reason(d.state,d.why);
+  $('state').className='note'+(text?' on':'')+(d.state===OFF?' off':'');
+  $('stateText').innerHTML=text&&`<code translate="no">${stateNames[d.state]}</code> ${text}`;
+  if(!admin)return;
+  $('switchOn').hidden=d.state!==OFF;$('switchOff').hidden=$('testStart').disabled=$('minutes').disabled=d.state===OFF;
+}
 let turned=0;
 function drawDashboard(){
-  const s=S,cell=(n,v,u,note,ok=true)=>`<div><span>${n}</span>${v===null?`<b class="fault">${ok?'No reading yet':'Sensor not responding'}</b>`:`<b>${v} <span>${u}</span></b>`}<small>${note}</small></div>`;
+  const s=S,cell=(n,v,u,note,ok=true,why='')=>`<div><span>${n}</span>${v===null?`<b class="fault${why?' calm':''}">${why||(ok?'No reading yet':'Sensor not responding')}</b>`:`<b>${v} <span>${u}</span></b>`}<small>${note}</small></div>`;
   $('say').textContent=windText(s.speed,s.dir);
   $('temp').innerHTML=s.t===null?'–':`${show('temp',s.t)}<sup>${unit('temp')[0]}</sup>`;
   const m=s.time.match(/^(\d+)-(\d+)-(\d+) (\d+:\d+)/);
-  $('when').textContent=(s.t===null?(s.sht?'No temperature reading yet. ':'The temperature sensor is not responding. '):s.heat-s.t>=.5?`Feels like ${show('temp',s.heat)} ${unit('temp')[0]}. `:'')+
+  $('when').textContent=(s.t===null?(silent(s,CLIMATE)?'':s.sht?'No temperature reading yet. ':'The temperature sensor is not responding. '):s.heat-s.t>=.5?`Feels like ${show('temp',s.heat)} ${unit('temp')[0]}. `:'')+
     (m?`${new Date(m[1],m[2]-1,m[3]).toLocaleDateString(lang==='he'?'he-IL':'en-GB',{weekday:'long',day:'numeric',month:'long'})}, ${m[4]}`:'The clock is not set yet.');
   $('vane').style.display=s.dir===null?'none':'';
   if(s.dir!==null){turned+=((s.dir-turned)%360+540)%360-180;$('vane').style.transform=`rotate(${turned}deg)`}
   $('cs').textContent=s.speed===null?'–':show('wind',s.speed);$('cu').textContent=unit('wind')[0];
   const mm=unit('rain')[0];
-  $('now').innerHTML=cell('Humidity',s.h===null?null:s.h.toFixed(0),'%','Relative humidity',s.sht)+cell('Pressure',show('press',s.p),unit('press')[0],'At sea level',s.bme)+
-    cell('Air dryness',s.vpd===null?null:s.vpd.toFixed(2),'kPa','Vapour pressure deficit',s.sht)+
+  $('now').innerHTML=cell('Humidity',s.h===null?null:s.h.toFixed(0),'%','Relative humidity',s.sht,silent(s,CLIMATE))+cell('Pressure',show('press',s.p),unit('press')[0],'At sea level',s.bme,silent(s,PRESSURE))+
+    cell('Air dryness',s.vpd===null?null:s.vpd.toFixed(2),'kPa','Vapour pressure deficit',s.sht,silent(s,CLIMATE))+
     cell('Rain in the last hour',show('rain',s.rHour),mm,s.r24===null?'Waiting for the clock':`${show('rain',s.r24)} ${mm} in 24 hours`,s.rain||!s.rainTime);
   const row=(n,v,max,hi)=>`<div class="bar${hi}"><span>${n}</span><i style="width:${v/max*100}%"></i><span>${show('rain',v)} ${mm}</span></div>`;
   $('pairs').innerHTML=s.rainTime?[['Today',s.rDay,'Yesterday',s.rDay1],['This week',s.rWeek,'Last week',s.rWeek1],['This month',s.rMonth,'Last month',s.rMonth1],['This year',s.rYear,'Last year',s.rYear1]]
@@ -606,9 +631,10 @@ async function watchScan(){
 }
 
 // ---- Sensors ----
-const state=(id,ok)=>{$(id).textContent=ok?'Working':'Not responding';$(id).className='st'+(ok?'':' no')};
+const state=(id,ok,why)=>{$(id).textContent=why||(ok?'Working':'Not responding');$(id).className='st'+(why?' calm':ok?'':' no')};
 function drawSensors(d){
-  state('s-wind',d.ads);state('s-dir',d.ads);state('s-clim',d.sht);state('s-press',d.bme);state('s-rain',d.rain);
+  drawState(d);
+  for(const[id,ok,sensor]of[['s-wind',d.ads,WIND],['s-dir',d.ads,WIND],['s-clim',d.sht,CLIMATE],['s-press',d.bme,PRESSURE],['s-rain',d.rain,RAIN]])state(id,ok,silent(d,sensor));
   movePictures(d);
   $('v-wind').innerHTML=big(show('wind',d.speed),unit('wind')[0]);
   $('v-dir').innerHTML=d.dir===null?'<span>No reading</span>':`${d.dir.toFixed(0)}° <span>${dirName(d.dir)}</span>`;
@@ -629,7 +655,7 @@ function drawCalibration(d){
   }
   $('dr').textContent=`${num(d.v0,3,' V')} now. Without correction: ${num(d.sensorDir,0,'°')}`;
   $('cr').textContent=`Without correction: ${num(d.rawT,2,' °C')}, ${num(d.rawH,1,' %')}`;
-  $('pr').textContent=d.bme?`Measured at the station: ${num(d.rawP,2,' hPa')}`:'Check its wiring and power, then press “Check sensors again”.';
+  $('pr').textContent=d.bme?`Measured at the station: ${num(d.rawP,2,' hPa')}`:silent(d,PRESSURE)?'':'Check its wiring and power, then press “Check sensors again”.';
   $('v-rain').innerHTML=`${d.testTips} <span>tips in this test</span>`;
   $('rr').textContent=`${num(d.testMm,2,' mm')} in this test, ${num(d.testMm*d.factor,2,' mm')} with the multiplier. Since the sensor started ${num(d.rainHours,1,' hours')} ago: ${num(d.counter,2,' mm')}. Sensor version ${d.rainVersion}.`;
   $('zs').textContent=d.zeroState===1?`Measuring: ${d.zeroCount} of 10`:d.zeroState===2?`${num(d.zero,3,' V')}, steady`:d.zeroState===3?'The voltage was not steady. Try again.':'';
@@ -651,11 +677,11 @@ function rainHint(text){$('rh').textContent=text}
 function rainPanel(open){
   counting=false;$('rp').hidden=!open;$('rt').hidden=open;$('how').disabled=false;
   $('rgo').textContent='Start counting';
-  rainHint('The station goes into test mode, so this water is not added to the totals or uploaded. Real rain is not counted either until the test ends.');
+  rainHint('The station goes into maintenance mode, so this water is not added to the totals or uploaded. Real rain is not counted either until the test ends.');
 }
 function drawRainTest(d){
   if(!counting)return;
-  if(!d.test){rainPanel(false);$('ro').innerHTML='<p class="verdict no">The test ended after 15 minutes. Please start again.</p>';return}
+  if(!d.test){rainPanel(false);$('ro').innerHTML='<p class="verdict no">The maintenance time is over. Please start again.</p>';return}
   const mm=(d.testMm*d.factor).toFixed(2);
   rainHint(d.rain?`${$('how').value==='water'?'Pour slowly, over several minutes, and wait for the last tip.':'Tip the bucket all the way to each side.'} Counted so far: ${d.testTips} tip${d.testTips===1?'':'s'}, ${mm} mm.`:'The rain sensor does not respond. Check its cable and power.');
 }
@@ -698,7 +724,7 @@ function startRain(){
   };
   $('rz').onclick=async()=>{
     try{S=await call('/api/status')}catch(e){if(e.message!=='login')toast('No answer from the station. Please try again.');return}
-    if(S.test)return toast('End test mode first.');
+    if(S.test)return toast('End maintenance mode first.');
     document.querySelector('[name=rw]').checked=true;$('rc').value='';totals();$('rd').showModal();
   };
   all('[name=rw]',e=>e.onchange=totals);$('rc').oninput=totals;
@@ -715,14 +741,18 @@ function tick(){
   $('test').classList.toggle('on',on);$('left').textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
   if(!admin)return;
   all('.tm',b=>b.disabled=!on);all('.need',e=>e.hidden=on);
-  $('testStart').textContent=on?'Count from zero again':'Start test mode';
+  $('testStart').textContent=on?'Count from zero again':'Start maintenance';
 }
 setInterval(tick,1000);
 function startCalibration(){
   $('known').innerHTML=names.map((n,i)=>`<option value="${i*45}">${n[0].toUpperCase()+n.slice(1)}</option>`).join('');
   const refresh=async()=>drawCalibration(await call('/debug/data'));
-  const press=async what=>{toast('Working…');const r=await act(what);if(r){toast(r.message);refresh().catch(()=>{})}return r};
-  $('testStart').onclick=()=>press('test_start');$('testEnd').onclick=()=>press('test_stop');
+  const press=async(what,data)=>{toast('Working…');const r=await act(what,data);if(r){toast(r.message);refresh().catch(()=>{})}return r};
+  $('testStart').onclick=()=>press('test_start',{minutes:$('minutes').value});$('switchOn').onclick=()=>press('switch_on');
+  $('switchOff').onclick=async()=>{
+    if(await ask('Switch the station off?','Nothing is measured or uploaded, and rain is not counted, until you switch it on again. A power cut does not switch it on. This page stays available.','Switch off'))press('switch_off');
+  };
+  $('testEnd').onclick=()=>press('test_stop');
   all('[data-do]',b=>b.onclick=()=>press(b.dataset.do));
   $('zero').onclick=async()=>{const r=await press('zero_start');measuring=!!(r&&r.ok)};
   all('[data-cal]',b=>b.onclick=()=>propose(b.dataset.cal,{value:$(b.dataset.from).value.trim(),area:$('cm').value.trim()}));
@@ -743,7 +773,7 @@ function startCalibration(){
 }
 
 // ---- Settings: the station sends the list of fields ----
-const icons={'Login and setup network':'lock','Language and units':'ruler',ThingSpeak:'up',Calibration:'gauge','Rain totals':'drop',Timing:'clock','Lights and sensor addresses':'chip'};
+const icons={'Login and setup network':'lock','Language and units':'ruler',ThingSpeak:'up',Calibration:'gauge','Rain totals':'drop',Timing:'clock','Lights and sensors':'chip'};
 const TEXT=0,SECRET=1,HEX=3,CHOICE=5;
 let fields=[];
 const options=f=>f.type===HEX?Array.from({length:f.max-f.min+1},(_,i)=>'0x'+(f.min+i).toString(16).toUpperCase()).map(x=>[x,x]):f.choices.split('|').map((n,i)=>[String(i),n]);
@@ -813,17 +843,18 @@ function drawSystem(d){
   drawnSystem=d;
   const kb=b=>Math.round(b/1024)+' KB',sec=ms=>(ms/1000).toFixed(1)+' s',when=t=>t?new Date(t*1000).toLocaleString(lang==='he'?'he-IL':undefined):'Time not known';
   $('ver').textContent='Version '+d.version;$('build').textContent='Build '+d.build;
-  dl('sys',[['Running for',span(d.uptime)],['Last restart',d.restart],['Free memory',`${kb(d.heap)}, lowest ${kb(d.heapMin)}`],['Wi-Fi',d.ssid,1],['Address',`${d.host}.local, ${d.ip}`,1],['Station time',d.time]]);
+  dl('sys',[['State',stateNames[d.state]],['In this state since',when(d.since)],['Running for',span(d.uptime)],['Last restart',d.restart],['Free memory',`${kb(d.heap)}, lowest ${kb(d.heapMin)}`],['Wi-Fi',d.ssid,1],['Address',`${d.host}.local, ${d.ip}`,1],['Station time',d.time]]);
   const word=levels[level];
   $('sb').innerHTML=wave(level)+`<div><b>${level?word[0].toUpperCase()+word.slice(1)+' WiFi signal':'WiFi signal not known'}</b><small>${d.rssi?`${d.rssi} dBm. Since the last restart: weakest ${d.rssiMin}, strongest ${d.rssiMax}.`:''}${level===1?' Move the antenna or the router, or add a repeater.':''}</small></div>`;
   dl('ups',[['Attempts',d.upTotal],['Failed',d.upFailed],['Timeouts',d.upTimeouts],['Longest',sec(d.upLongest)],['Last answer',d.upStatus?d.upStatus+(d.upStatus===200?', OK':''):'None yet'],
     ['Rain periods waiting',d.logReady?d.logCount+(d.logOldest?', oldest '+when(d.logOldest):''):'File area not working'],['Last rain upload',d.logStatus?'HTTP status '+d.logStatus:'None since the last restart']]);
+  $('states').innerHTML=d.states.map(([t,state,why])=>`<tr><td>${esc(when(t))}</td><td><span class="${badgeClass(state)}" translate="no">${stateNames[state]}</span></td><td>${reason(state,why)||'–'}</td></tr>`).join('')||'<tr><td colspan="3">No changes yet</td></tr>';
   $('log').innerHTML=d.log.map(([t,ms,r,code,rain])=>`<tr><td>${esc(when(t))}</td><td>${rain?'Rain period':'Readings'}</td><td>${r===0||r===6?'–':sec(ms)}</td><td${r>1?' class="no"':''}>${results[r]||'?'}${r>1&&r<6?` (${code})`:''}</td></tr>`).join('')||'<tr><td colspan="4">No uploads yet</td></tr>';
 }
 
 // ---- Start ----
 function drawStatus(s){
-  const first=!S;S=s;readOffset(s);level=s.wifi;drawSignal();
+  const first=!S;S=s;if(!admin)drawState(s);readOffset(s);level=s.wifi;drawSignal();
   $('fv').textContent=', version '+s.version;
   $('foot').textContent=!s.uploads?'ThingSpeak uploads are off':s.uploadAge<0?'No upload since the last restart':`Last upload ${s.uploadAge<120?s.uploadAge+' seconds':span(s.uploadAge)} ago`;
   if(!admin)drawTest(s.test);

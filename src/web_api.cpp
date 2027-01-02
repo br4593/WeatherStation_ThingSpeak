@@ -9,7 +9,7 @@
 #include "rain.h"
 #include "settings.h"
 #include "station.h"
-#include "test_mode.h"
+#include "station_mode.h"
 #include "uploader.h"
 #include "version.h"
 #include "web_auth.h"
@@ -44,14 +44,18 @@ static void vSend(void (*pWrite)(const TApiData &, char *, size_t)) {
   TApiData stData = {};
   stData.szTime = szTime;
   stData.szVersion = k_szVersion;
-  stData.bWindOk = !g_stErrors.bAds1115;
-  stData.bClimateOk = !g_stErrors.bSht31;
-  stData.bPressureOk = !g_stErrors.bBme280;
-  stData.bRainOk = !g_stErrors.bRain;
-  stData.bTestMode = bTestMode();
-  stData.fTemperatureC = stData.bClimateOk ? stNow.fTemperatureC : NAN;
-  stData.fHumidityPct = stData.bClimateOk ? stNow.fHumidityPct : NAN;
-  stData.fPressureHpa = stData.bPressureOk ? stNow.fPressureHpa : NAN;
+  char szSince[32];
+  vIsoTime(u32StationSince(), szSince);
+  const String strReason = strStationReason();
+  stData.szState = szStationState(eStationState());
+  stData.szStateReason = strReason.c_str();
+  stData.szStateSince = szSince;
+  stData.u8Checked = bMeasuring() ? u8SensorsFitted() : 0;
+  stData.u8Failing = u8SensorsFailing();
+  stData.bTestMode = bMaintenance();
+  stData.fTemperatureC = g_stErrors.bSht31 ? NAN : stNow.fTemperatureC;
+  stData.fHumidityPct = g_stErrors.bSht31 ? NAN : stNow.fHumidityPct;
+  stData.fPressureHpa = g_stErrors.bBme280 ? NAN : stNow.fPressureHpa;
   stData.fWindSpeedKmh = fWindSpeedFrom(stNow.fWindSpeedVolts, g_stSettings);
   stData.fWindDirectionDeg = fWindDirectionFrom(stNow.fWindDirectionVolts, g_stSettings);
   const bool bClimate = isfinite(stData.fTemperatureC) && isfinite(stData.fHumidityPct);

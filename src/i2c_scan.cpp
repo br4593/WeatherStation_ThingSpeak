@@ -6,6 +6,7 @@
 #include "config.h"
 #include "i2c_bus.h"
 #include "settings.h"
+#include "station_mode.h"
 #include "web_json.h"
 
 static constexpr char k_szStorageName[] = "i2c";
@@ -78,8 +79,11 @@ void vI2cScanUpdate() {
 }
 
 static bool bIsInUse(uint8_t u8Address) {
-  return u8Address == g_stSettings.u32AddressAds1115 || u8Address == g_stSettings.u32AddressSht31 ||
-         u8Address == g_stSettings.u32AddressBme280 || u8Address == k_u8AddressRain;
+  const uint8_t u8Fitted = u8SensorsFitted();
+  return (u8Address == g_stSettings.u32AddressAds1115 && (u8Fitted & k_u8SensorWind)) ||
+         (u8Address == g_stSettings.u32AddressSht31 && (u8Fitted & k_u8SensorClimate)) ||
+         (u8Address == g_stSettings.u32AddressBme280 && (u8Fitted & k_u8SensorPressure)) ||
+         (u8Address == k_u8AddressRain && (u8Fitted & k_u8SensorRain));
 }
 
 static String strDevice(uint8_t u8Address) {

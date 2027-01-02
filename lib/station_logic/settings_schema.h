@@ -67,6 +67,11 @@ struct TSettings {
   uint32_t u32AddressAds1115 = 0x48;
   uint32_t u32AddressSht31 = 0x44;
   uint32_t u32AddressBme280 = 0x76;
+  // 1 = the station does not have this sensor, so it is not checked and causes no error
+  uint32_t u32NoWind = 0;
+  uint32_t u32NoClimate = 0;
+  uint32_t u32NoPressure = 0;
+  uint32_t u32NoRain = 0;
 };
 
 enum class ESettingType : uint8_t { Text, Secret, Number, Hex, Decimal, Choice };

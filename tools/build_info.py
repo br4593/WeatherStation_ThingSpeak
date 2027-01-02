@@ -1,5 +1,6 @@
 """Before each build: writes the version and the packed web page as headers in the build folder."""
 
+from datetime import date
 from pathlib import Path
 import gzip
 import json
@@ -35,9 +36,11 @@ commit = git("rev-parse", "--short", "HEAD")
 build = commit or "unknown"
 if commit and git("status", "--porcelain"):
     build += ", modified"
+today = date.today().isoformat()
 write(
     "build_version.h",
-    f'#define BUILD_VERSION "{version}"\n#define BUILD_COMMIT "{build}"\n',
+    f'#define BUILD_VERSION "{version}"\n#define BUILD_COMMIT "{build}"\n'
+    f'#define BUILD_DATE "{today}"\n',
 )
 
 sys.dont_write_bytecode = True  # no __pycache__ folder in tools
@@ -60,5 +63,5 @@ write(
     + ",".join(str(byte) for byte in page)
     + "};\n",
 )
-print(f"Firmware {version} ({build}), web page {len(page)} bytes")
+print(f"Firmware {version} of {today} ({build}), web page {len(page)} bytes")
 env.Append(CPPPATH=[str(output)])

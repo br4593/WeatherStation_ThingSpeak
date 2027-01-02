@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <api_text.h>
 #include <calibration.h>
+#include <health_log.h>
 #include <history.h>
 #include <i2c_devices.h>
 #include <initializer_list>
 #include <map>
+#include <jump_filter.h>
 #include <measure_time.h>
 #include <math.h>
 #include <rain_queue.h>
@@ -537,14 +539,14 @@ static void test_cookie() {
 static void test_history() {
   static THistory s_stHistory;
   memset(&s_stHistory, 0x5A, sizeof(s_stHistory)); // as after a power cut
-  vHistoryBegin(s_stHistory);
+  bHistoryBegin(s_stHistory);
   TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, 0, EHistory::Rain)));
 
   const uint32_t u32First = 3000000;
   const float afValues[k_nHistoryValues] = {-3.25f, 60.0f, NAN, 12.3f, 25.0f, 315.0f, 0.28f};
   vHistoryAdd(s_stHistory, u32First, afValues);
   vHistoryAdd(s_stHistory, u32First + 3, afValues);
-  vHistoryBegin(s_stHistory); // a restart keeps it
+  bHistoryBegin(s_stHistory); // a restart keeps it
   TEST_ASSERT_FLOAT_WITHIN(0.06f, -3.25f, fHistoryGet(s_stHistory, u32First, EHistory::Temperature));
   TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.28f, fHistoryGet(s_stHistory, u32First, EHistory::Rain));
   TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, u32First, EHistory::Pressure)));
@@ -561,7 +563,7 @@ static void test_history() {
   TEST_ASSERT_TRUE(
       isnan(fHistoryGet(s_stHistory, u32First + k_nHistoryPoints, EHistory::Wind)));
   s_stHistory.an16Points[0][0]++; // damaged
-  vHistoryBegin(s_stHistory);
+  bHistoryBegin(s_stHistory);
   TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, u32First + 1000, EHistory::Wind)));
 }
 
@@ -1211,7 +1213,7 @@ static void test_history_clear_rain() {
   static THistory s_stHistory;
   memset(&s_stHistory, 0, sizeof(s_stHistory));
   s_stHistory.u32Checksum = 1;
-  vHistoryBegin(s_stHistory);
+  bHistoryBegin(s_stHistory);
   vHistoryClearRain(s_stHistory, 0); // empty
   const float afRain[k_nHistoryValues] = {5, 5, 5, 5, 5, 5, 5};
   const float afNone[k_nHistoryValues] = {5, 5, 5, 5, 5, 5, NAN};
@@ -1219,11 +1221,129 @@ static void test_history_clear_rain() {
   vHistoryAdd(s_stHistory, 1001, afNone);
   vHistoryAdd(s_stHistory, 1002, afRain);
   vHistoryClearRain(s_stHistory, 1001);
-  vHistoryBegin(s_stHistory); // still valid
+  bHistoryBegin(s_stHistory); // still valid
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 5, fHistoryGet(s_stHistory, 1000, EHistory::Rain));
   TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, 1001, EHistory::Rain)));
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 0, fHistoryGet(s_stHistory, 1002, EHistory::Rain));
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 5, fHistoryGet(s_stHistory, 1002, EHistory::Wind));
+}
+
+static void test_health_days() {
+  static THealthLog s_stLog;
+  memset(&s_stLog, 0xA5, sizeof(s_stLog)); // as after a power cut
+  TEST_ASSERT_FALSE(bHealthBegin(s_stLog));
+  TEST_ASSERT_NULL(pstHealthDay(s_stLog, 0));
+  vHealthCount(s_stLog, EProblem::Rain); // the date is not known yet
+  TEST_ASSERT_TRUE(bHealthSetDay(s_stLog, 20261231));
+  TEST_ASSERT_FALSE(bHealthSetDay(s_stLog, 20261231)); // nothing to store
+  vHealthCount(s_stLog, EProblem::Rain);
+  vHealthCount(s_stLog, EProblem::Jump);
+  TEST_ASSERT_TRUE(bHealthBegin(s_stLog)); // a restart keeps it
+  TEST_ASSERT_TRUE(bHealthSetDay(s_stLog, 20261231));
+  TEST_ASSERT_EQUAL(2, pstHealthDay(s_stLog, 0)->au16Counts[3]);
+  TEST_ASSERT_EQUAL(1, pstHealthDay(s_stLog, 0)->au16Counts[4]);
+  TEST_ASSERT_TRUE(bHealthSetDay(s_stLog, 20270101));
+  TEST_ASSERT_EQUAL(0, pstHealthDay(s_stLog, 0)->au16Counts[3]);
+  TEST_ASSERT_FALSE(bHealthSetDay(s_stLog, 20261231)); // the clock went back a little
+  TEST_ASSERT_EQUAL(20270101, pstHealthDay(s_stLog, 0)->u32Date);
+  for (uint32_t i = 2; i <= 20; i++) {
+    bHealthSetDay(s_stLog, 20270100 + i);
+  }
+  TEST_ASSERT_EQUAL(20270120, pstHealthDay(s_stLog, 0)->u32Date);
+  TEST_ASSERT_EQUAL(20270107, pstHealthDay(s_stLog, k_u32HealthDays - 1)->u32Date);
+  TEST_ASSERT_NULL(pstHealthDay(s_stLog, k_u32HealthDays));
+  for (uint32_t i = 0; i < 70000; i++) {
+    vHealthCount(s_stLog, EProblem::Wind);
+  }
+  bHealthSetDay(s_stLog, 20270120);
+  vHealthCount(s_stLog, EProblem::Wind);
+  bHealthSetDay(s_stLog, 20270120);
+  TEST_ASSERT_EQUAL(65535, pstHealthDay(s_stLog, 0)->au16Counts[0]); // stays at the top
+}
+
+static void test_health_restarts() {
+  static THealthLog s_stLog;
+  s_stLog.u32Checksum = 1;
+  bHealthBegin(s_stLog);
+  TEST_ASSERT_FALSE(bHealthSetRestartTime(s_stLog, 1000)); // no restart yet
+  vHealthAddRestart(s_stLog, ERestart::PowerOn);
+  vHealthAddRestart(s_stLog, ERestart::Crash); // before the time of the first was known
+  TEST_ASSERT_FALSE(bHealthSetRestartTime(s_stLog, 0));
+  TEST_ASSERT_TRUE(bHealthSetRestartTime(s_stLog, 2000));
+  TEST_ASSERT_FALSE(bHealthSetRestartTime(s_stLog, 3000));
+  TEST_ASSERT_EQUAL(2000, pstHealthRestart(s_stLog, 0)->u32Epoch);
+  TEST_ASSERT_EQUAL(0, pstHealthRestart(s_stLog, 1)->u32Epoch);
+  TEST_ASSERT_TRUE(pstHealthRestart(s_stLog, 0)->eReason == ERestart::Crash);
+  TEST_ASSERT_NULL(pstHealthRestart(s_stLog, 2));
+  for (int i = 0; i < 30; i++) {
+    vHealthAddRestart(s_stLog, ERestart::Routine);
+  }
+  TEST_ASSERT_TRUE(bHealthBegin(s_stLog));
+  TEST_ASSERT_NULL(pstHealthRestart(s_stLog, k_u32HealthRestarts));
+  TEST_ASSERT_EQUAL(30, s_stLog.au16Reasons[static_cast<size_t>(ERestart::Routine)]);
+  TEST_ASSERT_EQUAL(1, s_stLog.au16Reasons[static_cast<size_t>(ERestart::Crash)]);
+  TEST_ASSERT_EQUAL(2000, s_stLog.u32Since);
+  for (size_t i = 1; i < k_nRestartReasons; i++) { // every reason has a text
+    TEST_ASSERT_TRUE(strcmp("unknown", szRestartText(static_cast<ERestart>(i))) != 0);
+  }
+}
+
+static void test_history_from_file() {
+  static THistory s_stHistory, s_stFile;
+  s_stHistory.u32Checksum = 1;
+  bHistoryBegin(s_stHistory);
+  const float afValues[k_nHistoryValues] = {5, 5, 5, 5, 5, 5, 5};
+  vHistoryAdd(s_stHistory, 1000, afValues);
+  memcpy(&s_stFile, &s_stHistory, sizeof(s_stFile));
+  memset(&s_stHistory, 0xFF, sizeof(s_stHistory)); // power cut
+  TEST_ASSERT_FALSE(bHistoryBegin(s_stHistory));
+  memcpy(&s_stHistory, &s_stFile, sizeof(s_stFile));
+  TEST_ASSERT_TRUE(bHistoryBegin(s_stHistory));
+  vHistoryAdd(s_stHistory, 1010, afValues); // the time without power is a gap
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 5, fHistoryGet(s_stHistory, 1000, EHistory::Wind));
+  TEST_ASSERT_TRUE(isnan(fHistoryGet(s_stHistory, 1005, EHistory::Wind)));
+}
+
+static void test_jump_dropped() {
+  CJumpFilter oFilter(5.0f);
+  TEST_ASSERT_EQUAL_FLOAT(20, oFilter.fFilter(20)); // the first one is accepted
+  TEST_ASSERT_EQUAL_FLOAT(24, oFilter.fFilter(24));
+  TEST_ASSERT_FALSE(oFilter.bUnconfirmed());
+  TEST_ASSERT_EQUAL_FLOAT(24, oFilter.fFilter(-40));
+  TEST_ASSERT_TRUE(oFilter.bUnconfirmed());
+  TEST_ASSERT_FALSE(oFilter.bTakeWrongJump()); // not known yet
+  TEST_ASSERT_EQUAL_FLOAT(23, oFilter.fFilter(23));
+  TEST_ASSERT_FALSE(oFilter.bUnconfirmed());
+  TEST_ASSERT_TRUE(oFilter.bTakeWrongJump());
+  TEST_ASSERT_FALSE(oFilter.bTakeWrongJump()); // told once
+  TEST_ASSERT_TRUE(isnan(oFilter.fFilter(NAN)));
+  TEST_ASSERT_EQUAL_FLOAT(22, oFilter.fFilter(22)); // works again
+}
+
+static void test_jump_confirmed() {
+  CJumpFilter oFilter(5.0f);
+  oFilter.fFilter(30);
+  TEST_ASSERT_EQUAL_FLOAT(30, oFilter.fFilter(20)); // a storm front
+  TEST_ASSERT_EQUAL_FLOAT(19, oFilter.fFilter(19));
+  TEST_ASSERT_FALSE(oFilter.bUnconfirmed());
+  TEST_ASSERT_FALSE(oFilter.bTakeWrongJump());
+  oFilter.fFilter(80);
+  TEST_ASSERT_TRUE(isnan(oFilter.fFilter(NAN))); // the sensor failed: nothing left to confirm
+  TEST_ASSERT_FALSE(oFilter.bUnconfirmed());
+  TEST_ASSERT_EQUAL_FLOAT(19, oFilter.fFilter(80));
+}
+
+static void test_jump_noise() { // readings that never agree must not keep an old value alive
+  CJumpFilter oFilter(5.0f);
+  oFilter.fFilter(20);
+  TEST_ASSERT_EQUAL_FLOAT(20, oFilter.fFilter(40));
+  TEST_ASSERT_EQUAL_FLOAT(20, oFilter.fFilter(60));
+  TEST_ASSERT_EQUAL_FLOAT(20, oFilter.fFilter(80));
+  TEST_ASSERT_TRUE(oFilter.bUnconfirmed());
+  TEST_ASSERT_TRUE(isnan(oFilter.fFilter(100)));
+  TEST_ASSERT_FALSE(oFilter.bUnconfirmed()); // back to the normal interval
+  TEST_ASSERT_TRUE(isnan(oFilter.fFilter(40)));
+  TEST_ASSERT_EQUAL_FLOAT(21, oFilter.fFilter(21));
 }
 
 static void test_rain_queue_clear() {
@@ -1450,6 +1570,12 @@ int main() {
   RUN_TEST(test_rain_entry_json);
   RUN_TEST(test_rain_offline_simulation);
   RUN_TEST(test_upload_log);
+  RUN_TEST(test_health_days);
+  RUN_TEST(test_health_restarts);
+  RUN_TEST(test_history_from_file);
+  RUN_TEST(test_jump_dropped);
+  RUN_TEST(test_jump_confirmed);
+  RUN_TEST(test_jump_noise);
   RUN_TEST(test_uploads_keep_period_end_free);
   return UNITY_END();
 }

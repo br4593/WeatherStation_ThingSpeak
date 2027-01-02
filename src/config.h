@@ -27,10 +27,13 @@ constexpr uint32_t k_u32SecondMs = 1000;
 constexpr uint32_t k_u32MinuteMs = 60 * k_u32SecondMs;
 
 constexpr uint32_t k_u32SensorCheckMs = 30 * k_u32SecondMs;
+constexpr uint32_t k_u32JumpCheckMs = 10 * k_u32SecondMs; // read again after a jump
 constexpr uint32_t k_u32AdcTimeoutMs = 50;
 constexpr uint32_t k_u32WindSampleMs = 1 * k_u32SecondMs;
 constexpr uint32_t k_u32RainSampleMs = 10 * k_u32SecondMs;
 constexpr uint32_t k_u32RainSaveMs = 5 * k_u32MinuteMs; // limits flash wear
+// A little under 30 minutes, so that every third point of the charts is saved
+constexpr uint32_t k_u32FileSaveMs = 29 * k_u32MinuteMs; // limits flash wear
 constexpr uint32_t k_u32RainSettleMs = 1000;
 constexpr uint32_t k_u32RainTestSampleMs = 1 * k_u32SecondMs; // in maintenance
 constexpr uint32_t k_u32NtpRetryMs = 1 * k_u32MinuteMs;

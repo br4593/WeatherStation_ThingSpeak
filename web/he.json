@@ -698,5 +698,16 @@
   "12 V, brown wire": "12 וולט, חוט חום",
   "Ground, black wire": "אדמה, חוט שחור",
   "Usual address": "כתובת רגילה",
-  "If it does not respond, switch the 12 V off and on: it has no switch of its own.": "אם הוא לא מגיב, יש לנתק ולחבר את ה-12 וולט: אין לו מתג הפעלה משלו."
+  "If it does not respond, switch the 12 V off and on: it has no switch of its own.": "אם הוא לא מגיב, יש לנתק ולחבר את ה-12 וולט: אין לו מתג הפעלה משלו.",
+  "Sensor failures": "תקלות חיישנים",
+  "How often each sensor stopped responding on a day.": "כמה פעמים ביום כל חיישן הפסיק להגיב.",
+  "Many failures in one day point to a loose cable.": "תקלות רבות ביום אחד מצביעות על כבל רופף.",
+  "Maintenance is not counted.": "זמן תחזוקה לא נספר.",
+  "Day": "יום",
+  "Wrong jumps": "קפיצות שגויות",
+  "A wrong jump is a temperature or pressure that a second reading did not confirm.": "קפיצה שגויה היא טמפרטורה או לחץ שמדידה שנייה לא אישרה.",
+  "It is not used.": "היא לא נכנסת לנתונים.",
+  "Restarts": "הפעלות מחדש",
+  "Counted since {1}.": "נספר מאז {1}.",
+  "The list has the last 20.": "הרשימה כוללת את 20 האחרונות."
 }

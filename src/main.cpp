@@ -11,6 +11,7 @@
 #include "sensors.h"
 #include "settings.h"
 #include "station.h"
+#include "station_health.h"
 #include "station_mode.h"
 #include "uploader.h"
 #include "version.h"
@@ -37,7 +38,8 @@ static ELedMode eStateLight() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.printf("Rodoy Family Weather Station %s (%s)\n", k_szVersion, k_szBuild);
+  Serial.printf("Rodoy Family Weather Station %s of %s (%s)\n", k_szVersion, k_szBuildDate,
+                k_szBuild);
   vRecordRestartReason();
 
   vWatchdogBegin();
@@ -47,6 +49,7 @@ void setup() {
   vStationModeBegin(); // before the sensors: they stay off if the station is off
   vRainLogBegin();
   vHistoryLogBegin();
+  vHealthLogBegin();
   vRainBegin(); // powers the rain sensor, which shares the I2C bus
   vSensorsBegin();
   vNetworkBegin();
@@ -68,6 +71,7 @@ void loop() {
   vRainUpdate();
   vHistoryLogUpdate();
   vStationModeUpdate();
+  vHealthLogUpdate();
   vI2cScanUpdate();
   vUploaderUpdate();
   vSetRedLed(eStateLight());
@@ -81,7 +85,7 @@ void loop() {
   }
   if (bNetworkOnline() && g_stSettings.u32RestartHours != 0 && !bMaintenance() &&
       millis() >= g_stSettings.u32RestartHours * 60 * k_u32MinuteMs) {
-    vRestartStation("routine restart");
+    vRestartStation(ERestart::Routine);
   }
   delay(2);
 }

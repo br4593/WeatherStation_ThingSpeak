@@ -47,7 +47,7 @@ static EButtonEvent eTakeButtonEvent() {
 static void vResetSettings() {
   s_oManager.resetSettings(); // also forget the router in the WiFi driver's NVS
   vSettingsReset();
-  vRestartStation("settings reset with the config button");
+  vRestartStation(ERestart::SettingsReset);
 }
 
 // Only first provisioning collects the web login. Commit it after WiFi connects.
@@ -130,7 +130,7 @@ static void vTryNewWifi() {
   }
   vWifiChangeSetFailed(!bSaved);
   if (!bSaved) {
-    vRestartStation("new WiFi network failed, going back to the previous one");
+    vRestartStation(ERestart::NewWifiFailed);
   }
 }
 
@@ -180,7 +180,7 @@ static void vProcessPortal() {
     return;
   }
   if (s_pPasswordField && bSetupDone()) {
-    vRestartStation("first setup complete"); // discard first-login form and callback
+    vRestartStation(ERestart::SetupComplete); // discard first-login form and callback
     return;
   }
   if (bSetupDone()) {

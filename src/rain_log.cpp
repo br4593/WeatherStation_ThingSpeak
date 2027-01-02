@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <LittleFS.h>
 
+#include "files.h"
+
 static constexpr char k_szPrefix[] = "rain";
 
 class CFileStorage : public IRainStorage {
@@ -76,7 +78,7 @@ bool CFileStorage::bRemove(uint32_t u32Block) {
 }
 
 void vRainLogBegin() {
-  s_oStorage.m_bReady = LittleFS.begin(true);
+  s_oStorage.m_bReady = bFilesBegin();
   if (!s_oStorage.m_bReady) {
     Serial.println("No file area for the rain log");
   }

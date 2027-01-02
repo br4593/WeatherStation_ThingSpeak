@@ -9,6 +9,7 @@
 #include "rain_log.h"
 #include "settings.h"
 #include "station.h"
+#include "station_health.h"
 #include "station_mode.h"
 #include "uploader.h"
 #include "version.h"
@@ -46,6 +47,7 @@ static void vHandleStatus() {
   String strJson = "{";
   strJson.reserve(1024);
   vAddText(strJson, "version", k_szVersion);
+  vAddText(strJson, "built", k_szBuildDate);
   vAddState(strJson);
   vAddInteger(strJson, "wifi", oWifiSignal().u8GetLevel()); // the level only, no details
   TLocalTime stLocal;
@@ -129,13 +131,48 @@ static void vAddStates(String &strJson) {
   vAddJson(strJson, "states", (strList + "]").c_str());
 }
 
+// Newest first. "days": [date, wind, climate, pressure, rain, wrong jumps], "restarts":
+// [time, reason], "reasons": [count, reason]
+static void vAddHealth(String &strJson) {
+  const THealthLog &stLog = stHealthLog();
+  char szItem[96];
+  String strList = "[";
+  for (uint32_t i = 0; const THealthDay *pstDay = pstHealthDay(stLog, i); i++) {
+    snprintf(szItem, sizeof(szItem), "%s[%lu,%u,%u,%u,%u,%u]", i > 0 ? "," : "",
+             static_cast<unsigned long>(pstDay->u32Date), pstDay->au16Counts[0],
+             pstDay->au16Counts[1], pstDay->au16Counts[2], pstDay->au16Counts[3],
+             pstDay->au16Counts[4]);
+    strList += szItem;
+  }
+  vAddJson(strJson, "days", (strList + "]").c_str());
+  strList = "[";
+  for (uint32_t i = 0; const TRestart *pstRestart = pstHealthRestart(stLog, i); i++) {
+    snprintf(szItem, sizeof(szItem), "%s[%lu,\"%s\"]", i > 0 ? "," : "",
+             static_cast<unsigned long>(pstRestart->u32Epoch),
+             szRestartText(pstRestart->eReason));
+    strList += szItem;
+  }
+  vAddJson(strJson, "restarts", (strList + "]").c_str());
+  strList = "[";
+  for (size_t i = 0; i < k_nRestartReasons; i++) {
+    if (stLog.au16Reasons[i] != 0) {
+      snprintf(szItem, sizeof(szItem), "%s[%u,\"%s\"]", strList.length() > 1 ? "," : "",
+               stLog.au16Reasons[i], szRestartText(static_cast<ERestart>(i)));
+      strList += szItem;
+    }
+  }
+  vAddJson(strJson, "reasons", (strList + "]").c_str());
+  vAddInteger(strJson, "reasonsSince", static_cast<long>(stLog.u32Since));
+}
+
 static void vHandleSystem() {
   String strJson = "{";
-  strJson.reserve(2048);
+  strJson.reserve(4096);
   vAddText(strJson, "version", k_szVersion);
+  vAddText(strJson, "built", k_szBuildDate);
   vAddText(strJson, "build", k_szBuild);
   vAddInteger(strJson, "uptime", static_cast<long>(millis() / 1000));
-  vAddText(strJson, "restart", szRestartReason());
+  vAddText(strJson, "restart", szRestartText(eRestartReason()));
   vAddInteger(strJson, "heap", static_cast<long>(ESP.getFreeHeap()));
   vAddInteger(strJson, "heapMin", static_cast<long>(ESP.getMinFreeHeap()));
   vAddText(strJson, "ssid", WiFi.SSID().c_str());
@@ -147,6 +184,7 @@ static void vHandleSystem() {
   vAddText(strJson, "time", strLocalTime().c_str());
   vAddState(strJson);
   vAddStates(strJson);
+  vAddHealth(strJson);
   vAddUploads(strJson);
   vAddRainLog(strJson);
   strJson += "}";

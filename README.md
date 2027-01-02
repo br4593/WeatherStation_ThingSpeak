@@ -59,7 +59,7 @@ In use:
 -   The admin login chosen during setup protects everything else: `/debug` tests and calibrates the sensors, `/devices` lists what is connected to the I2C bus, `/config` changes the settings, `/system` shows the state of the station, and `/update` installs new firmware.
 -   The symbol at the top of every page shows how well the station receives the router, in four levels. `/system` shows the exact value, and the weakest and strongest since the last restart.
 -   Admin mode ends after 15 minutes without activity, with "Log out", and when the station restarts. Clicks, typing and scrolling count as activity; an open page that refreshes by itself does not. Five wrong passwords block the login for a minute.
--   The charts have one point every 10 minutes. They survive a restart, but not a power cut. A missing sensor leaves a gap.
+-   The charts have one point every 10 minutes. They survive a restart, and a power cut except for the last half hour. A missing sensor leaves a gap.
 -   `/devices` scans the I2C bus on request and compares the result with the scan before. If a supported sensor answers at its other address, one button puts it to use. Sensors that this firmware cannot read are listed as not supported yet.
 -   Units: `/config` sets the default, and visitors can choose their own on the dashboard. Uploads, stored totals and calibration are always metric.
 -   Language: the button in the header switches between English and Hebrew. Each browser remembers its choice. Until then, the page uses the default language from `/config`: English, Hebrew or the browser's own. The WiFi setup and firmware update pages are in English only.
@@ -70,10 +70,13 @@ In use:
 -   Setup closes after 3 minutes of inactivity or 15 minutes total. Use the button to reopen it if needed. The normal web pages are unavailable during setup.
 -   Push the config button 6 times within 10 seconds (down and up 3 times) to reset all settings, including the web login. The station then starts the first setup again. The rain total is kept.
 -   Use PlatformIO for builds. `tools/provisioning_only.py` removes the WiFiManager update routes from a build copy. Only the ElegantOTA page accepts firmware, and the station checks the admin login for every part of the file. An update that was started but not sent is cancelled after 2 minutes. After an OTA update, leave the station powered and connected for at least 2 minutes. An offline boot waits for connectivity before normal firmware confirmation. A reset before confirmation can trigger rollback.
--   `/system` shows the firmware version and why the station last restarted. Raise the number in the `VERSION` file for each release; the build adds the Git commit.
+-   `/system` shows the firmware version and why the station last restarted. Raise the number in the `VERSION` file for each release; the build adds its date and the Git commit. The date is also at the bottom of every page.
 -   The web pages are in `web/index.html`. `tools/build_info.py` packs them into the firmware, so they work without internet.
 -   The Hebrew texts are in `web/he.json`, as `"English": "עברית"`. `{1}` stands for any text and `{n1}` for a number. The build stops if a text has no Hebrew version; `python tools/hebrew.py` lists what is missing.
 -   `/system` lists the last 20 uploads with their time, duration and result, to find timeouts. An upload during which the station restarted is listed too. A power cut clears the list.
+-   `/system` counts for each of the last 14 days how often each sensor stopped responding. Many failures in one day point to a loose cable.
+-   `/system` lists the last 20 restarts with their time and reason, and counts every reason. Both lists survive a power cut, except for the last half hour.
+-   A temperature or pressure that jumps by more than 5 °C or 5 hPa is read again after 10 seconds, and used only if the second reading confirms it.
 -   The dashboard shows the rain of the last hour and 24 hours, and the totals for today, this week, month and year and the ones before. They are kept over restarts. `/config` can correct the month and year totals.
 -   ThingSpeak field 8 is rain in mm. `/config` sets what it contains:
     -   Rain today: a running total since midnight. Do not add these values up in ThingSpeak; use the highest value of each day.

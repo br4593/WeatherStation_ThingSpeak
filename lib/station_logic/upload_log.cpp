@@ -2,13 +2,10 @@
 
 #include <string.h>
 
-static uint32_t u32Checksum(const TUploadLog &stLog) { // FNV-1a
-  const uint8_t *pu8Data = reinterpret_cast<const uint8_t *>(&stLog);
-  uint32_t u32Hash = 2166136261u;
-  for (size_t i = 0; i < offsetof(TUploadLog, u32Checksum); i++) {
-    u32Hash = (u32Hash ^ pu8Data[i]) * 16777619u;
-  }
-  return u32Hash;
+#include "checksum.h"
+
+static uint32_t u32Checksum(const TUploadLog &stLog) {
+  return u32Fnv1a(&stLog, offsetof(TUploadLog, u32Checksum));
 }
 
 static TUploadAttempt &stNewest(TUploadLog &stLog) {

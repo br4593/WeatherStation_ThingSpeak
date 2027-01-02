@@ -2,6 +2,7 @@
 #define STATION_H
 
 #include <Arduino.h>
+#include <health_log.h>
 #include <measure_time.h>
 
 // Latest values. NAN means "no valid reading".
@@ -41,11 +42,13 @@ void vWatchdogFeed();
 
 // Saves the rain total, then restarts. bFirmwareOk = false leaves new firmware
 // unconfirmed, so that the ESP32 goes back to the previous version.
-void vRestartStation(const char *szReason, bool bFirmwareOk = true);
+void vRestartStation(ERestart eReason, bool bFirmwareOk = true);
 
 // Why the last restart happened, for the log and the /system page.
 void vRecordRestartReason();
-const char *szRestartReason();
+ERestart eRestartReason();
+// Tells the next start why, when something else does the restart.
+void vSetRestartReason(ERestart eReason);
 
 // New firmware must be confirmed once. If it crashes, hangs or loses WiFi before
 // that, the ESP32 starts the previous version again.

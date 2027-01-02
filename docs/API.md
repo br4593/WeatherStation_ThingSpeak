@@ -88,7 +88,7 @@ A value and its time are `null` when its sensor does not respond. In the example
 ```json
 {
   "time": "2027-02-18T14:32:05+02:00",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "state": "ERR_OPER",
   "state_reason": "pressure sensor",
   "state_since": "2027-02-18T09:12:40+02:00",
@@ -161,7 +161,7 @@ Shortened here: each object has all the fields described above.
 | `wind_gust_kmh` | The highest speed |
 | `rain_mm` | The rain that fell |
 
-Steps without data contain `null`. The history survives a restart, but not a power cut; after that, `points` starts empty. Wind and rain are not recorded in maintenance mode, and nothing is recorded while the station is off.
+Steps without data contain `null`. The history survives a restart. A power cut loses the last half hour at most, and the time without power is a gap. Wind and rain are not recorded in maintenance mode, and nothing is recorded while the station is off.
 
 ## Errors and timing
 

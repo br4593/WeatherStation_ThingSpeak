@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "checksum.h"
+
 const char *szStationState(EStationState eState) {
   switch (eState) {
   case EStationState::Init: return "INIT";
@@ -72,13 +74,8 @@ bool CStationState::bUpdate(uint32_t u32NowMs, EStationMode eMode, const TSensor
 
 // ---- The last changes ----
 
-static uint32_t u32Checksum(const TStateLog &stLog) { // FNV-1a
-  const uint8_t *pu8Data = reinterpret_cast<const uint8_t *>(&stLog);
-  uint32_t u32Hash = 2166136261u;
-  for (size_t i = 0; i < offsetof(TStateLog, u32Checksum); i++) {
-    u32Hash = (u32Hash ^ pu8Data[i]) * 16777619u;
-  }
-  return u32Hash;
+static uint32_t u32Checksum(const TStateLog &stLog) {
+  return u32Fnv1a(&stLog, offsetof(TStateLog, u32Checksum));
 }
 
 static TStateChange &stNewest(TStateLog &stLog) {

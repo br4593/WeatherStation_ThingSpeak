@@ -162,6 +162,9 @@ svg,.plot{direction:ltr}[dir=rtl] .tip{direction:rtl}[dir=rtl] h1,[dir=rtl] h2{l
 <div class="ver"><svg aria-hidden="true"><use href="#logo"/></svg><div><b id="ver">Version</b><span id="build"></span></div><a class="btn" href="/update"><svg class="i"><use href="#up"/></svg>Update firmware</a></div>
 <div class="cols"><div><h2>Station</h2><div class="sigbox" id="sb"></div><dl id="sys"></dl></div><div><h2>Uploads to ThingSpeak</h2><dl id="ups"></dl></div></div>
 <h2 style="margin:36px 0 4px">Changes of state</h2><p class="dim">The last 10 changes. They are kept over restarts, but not over a power cut.</p><table><thead><tr><th>Time<th>State<th>Reason</thead><tbody id="states"></tbody></table>
+<h2 style="margin:36px 0 4px">Sensor failures</h2><p class="dim">How often each sensor stopped responding on a day. Many failures in one day point to a loose cable. Maintenance is not counted.</p><div class="scroll"><table><thead><tr><th>Day<th>Wind<th>Temperature<th>Pressure<th>Rain<th>Wrong jumps</thead><tbody id="days"></tbody></table></div>
+<p class="dim">A wrong jump is a temperature or pressure that a second reading did not confirm. It is not used.</p>
+<h2 style="margin:36px 0 4px">Restarts</h2><p class="dim" id="resn"></p><dl id="reasons"></dl><table><thead><tr><th>Time<th>Reason</thead><tbody id="restarts"></tbody></table>
 <h2 style="margin:36px 0 4px">Recent uploads</h2><p class="dim">The last 20 attempts. They are kept over restarts, but not over a power cut.</p><table><thead><tr><th>Time<th>What<th>Took<th>Result</thead><tbody id="log"></tbody></table></div></section>
 </main>
 <footer><div class="in"><small>Rodoy Family Weather Station<span id="fv"></span></small><span class="badge" id="badge" translate="no" hidden></span><small id="foot"></small></div></footer>
@@ -951,23 +954,33 @@ const dl=(id,rows)=>$(id).innerHTML=rows.map(([a,b,name])=>`<div><dt>${a}</dt><d
 const results=['Running','OK','Refused by ThingSpeak','No connection','Timed out','No usable reply','Station restarted'];
 function span(s){const d=Math.floor(s/86400),h=Math.floor(s/3600)%24,m=Math.floor(s/60)%60;return(d?d+' d ':'')+(h||d?h+' h ':'')+m+' min'}
 let drawnSystem=null;
+// "1.8.0, Jan 2, 2027"
+function versionOf(d){
+  const [y,m,day]=d.built.split('-');
+  return d.version+', '+new Date(y,m-1,day).toLocaleDateString(lang==='he'?'he-IL':undefined,lang==='he'?{}:{dateStyle:'medium'});
+}
 function drawSystem(d){
   drawnSystem=d;
   const kb=b=>Math.round(b/1024)+' KB',sec=ms=>(ms/1000).toFixed(1)+' s',when=t=>t?new Date(t*1000).toLocaleString(lang==='he'?'he-IL':undefined):'Time not known';
-  $('ver').textContent='Version '+d.version;$('build').textContent='Build '+d.build;
+  $('ver').textContent='Version '+versionOf(d);$('build').textContent='Build '+d.build;
   dl('sys',[['State',stateNames[d.state]],['In this state since',when(d.since)],['Running for',span(d.uptime)],['Last restart',d.restart],['Free memory',`${kb(d.heap)}, lowest ${kb(d.heapMin)}`],['Wi-Fi',d.ssid,1],['Address',`${d.host}.local, ${d.ip}`,1],['Station time',d.time]]);
   const word=levels[level];
   $('sb').innerHTML=wave(level)+`<div><b>${level?word[0].toUpperCase()+word.slice(1)+' WiFi signal':'WiFi signal not known'}</b><small>${d.rssi?`${d.rssi} dBm. Since the last restart: weakest ${d.rssiMin}, strongest ${d.rssiMax}.`:''}${level===1?' Move the antenna or the router, or add a repeater.':''}</small></div>`;
   dl('ups',[['Attempts',d.upTotal],['Failed',d.upFailed],['Timeouts',d.upTimeouts],['Longest',sec(d.upLongest)],['Last answer',d.upStatus?d.upStatus+(d.upStatus===200?', OK':''):'None yet'],
     ['Rain periods waiting',d.logReady?d.logCount+(d.logOldest?', oldest '+when(d.logOldest):''):'File area not working'],['Last rain upload',d.logStatus?'HTTP status '+d.logStatus:'None since the last restart']]);
   $('states').innerHTML=d.states.map(([t,state,why])=>`<tr><td>${esc(when(t))}</td><td><span class="${badgeClass(state)}" translate="no">${stateNames[state]}</span></td><td>${reason(state,why)||'–'}</td></tr>`).join('')||'<tr><td colspan="3">No changes yet</td></tr>';
+  const day=n=>new Date(n/10000|0,(n/100|0)%100-1,n%100).toLocaleDateString(lang==='he'?'he-IL':undefined);
+  $('days').innerHTML=d.days.map(([date,...n])=>`<tr><td>${day(date)}</td>${n.map(c=>`<td${c?' class="no"':''}>${c||'–'}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="6">Time not known</td></tr>';
+  $('resn').textContent=d.reasonsSince?`Counted since ${when(d.reasonsSince)}. The list has the last 20.`:'The list has the last 20.';
+  dl('reasons',d.reasons.sort((a,b)=>b[0]-a[0]).map(([n,why])=>[why,n]));
+  $('restarts').innerHTML=d.restarts.map(([t,why])=>`<tr><td>${esc(when(t))}</td><td${/^[A-Z]{3}/.test(why)?' class="no"':''}>${esc(why)}</td></tr>`).join('');
   $('log').innerHTML=d.log.map(([t,ms,r,code,rain])=>`<tr><td>${esc(when(t))}</td><td>${rain?'Rain period':'Readings'}</td><td>${r===0||r===6?'–':sec(ms)}</td><td${r>1?' class="no"':''}>${results[r]||'?'}${r>1&&r<6?` (${code})`:''}</td></tr>`).join('')||'<tr><td colspan="4">No uploads yet</td></tr>';
 }
 
 // ---- Start ----
 function drawStatus(s){
   const first=!S;S=s;if(!admin)drawState(s);readOffset(s);level=s.wifi;drawSignal();
-  $('fv').textContent=', version '+s.version;
+  $('fv').textContent=', version '+versionOf(s);
   $('foot').textContent=!s.uploads?'ThingSpeak uploads are off':s.uploadAge<0?'No upload since the last restart':`Last upload ${s.uploadAge<120?s.uploadAge+' seconds':span(s.uploadAge)} ago`;
   if(!admin)drawTest(s.test);
   if(page==='dashboard'){if(first)drawUnits();drawDashboard();if(first)drawHistory()}

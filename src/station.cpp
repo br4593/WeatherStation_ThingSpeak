@@ -31,39 +31,40 @@ extern "C" bool verifyRollbackLater() { return true; }
 void vFirmwareConfirm() { esp_ota_mark_app_valid_cancel_rollback(); }
 
 // This memory survives a software restart, but not a power cut.
-static constexpr uint32_t k_u32ReasonMarker = 0x57535431;
-RTC_NOINIT_ATTR static uint32_t s_u32ReasonMarker;
-RTC_NOINIT_ATTR static char s_szSavedReason[64];
-static char s_szReason[64] = "unknown";
+static constexpr uint32_t k_u32ReasonMarker = 0x57535400; // the last byte is the reason
+RTC_NOINIT_ATTR static uint32_t s_u32SavedReason;
+static ERestart s_eReason = ERestart::Unknown;
 
-void vRecordRestartReason() {
-  const char *szReason = "unknown";
-  switch (esp_reset_reason()) {
-  case ESP_RST_POWERON: szReason = "power on or reset button"; break;
-  case ESP_RST_EXT: szReason = "reset button"; break;
-  case ESP_RST_SW: szReason = "software restart"; break;
-  case ESP_RST_PANIC: szReason = "CRASH"; break;
-  case ESP_RST_INT_WDT:
-  case ESP_RST_TASK_WDT:
-  case ESP_RST_WDT: szReason = "WATCHDOG (the firmware was stuck)"; break;
-  case ESP_RST_BROWNOUT: szReason = "BROWNOUT (supply voltage too low)"; break;
-  default: break;
-  }
-  if (esp_reset_reason() == ESP_RST_SW && s_u32ReasonMarker == k_u32ReasonMarker) {
-    s_szSavedReason[sizeof(s_szSavedReason) - 1] = '\0';
-    szReason = s_szSavedReason;
-  }
-  strlcpy(s_szReason, szReason, sizeof(s_szReason));
-  s_u32ReasonMarker = 0;
-  Serial.printf("Last restart: %s\n", s_szReason);
+static ERestart eSavedReason() {
+  const uint32_t u32Reason = s_u32SavedReason ^ k_u32ReasonMarker;
+  return u32Reason < k_nRestartReasons ? static_cast<ERestart>(u32Reason) : ERestart::Software;
 }
 
-const char *szRestartReason() { return s_szReason; }
+void vRecordRestartReason() {
+  switch (esp_reset_reason()) {
+  case ESP_RST_POWERON: s_eReason = ERestart::PowerOn; break;
+  case ESP_RST_EXT: s_eReason = ERestart::ResetButton; break;
+  case ESP_RST_SW: s_eReason = eSavedReason(); break;
+  case ESP_RST_PANIC: s_eReason = ERestart::Crash; break;
+  case ESP_RST_INT_WDT:
+  case ESP_RST_TASK_WDT:
+  case ESP_RST_WDT: s_eReason = ERestart::Watchdog; break;
+  case ESP_RST_BROWNOUT: s_eReason = ERestart::Brownout; break;
+  default: break;
+  }
+  s_u32SavedReason = 0;
+  Serial.printf("Last restart: %s\n", szRestartText(s_eReason));
+}
 
-void vRestartStation(const char *szReason, bool bFirmwareOk) {
-  Serial.printf("Restarting: %s\n", szReason);
-  strlcpy(s_szSavedReason, szReason, sizeof(s_szSavedReason));
-  s_u32ReasonMarker = k_u32ReasonMarker;
+ERestart eRestartReason() { return s_eReason; }
+
+void vSetRestartReason(ERestart eReason) {
+  s_u32SavedReason = k_u32ReasonMarker | static_cast<uint32_t>(eReason);
+}
+
+void vRestartStation(ERestart eReason, bool bFirmwareOk) {
+  Serial.printf("Restarting: %s\n", szRestartText(eReason));
+  vSetRestartReason(eReason);
   if (bFirmwareOk) {
     vFirmwareConfirm();
   }

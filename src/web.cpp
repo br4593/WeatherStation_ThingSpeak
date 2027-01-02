@@ -4,9 +4,11 @@
 #include <WebServer.h>
 
 #include "config.h"
+#include "history_log.h"
 #include "network.h"
 #include "rain.h"
 #include "station.h"
+#include "station_health.h"
 #include "web_api.h"
 #include "web_auth.h"
 #include "web_config.h"
@@ -41,6 +43,12 @@ static void vOnOtaProgress(size_t nCurrent, size_t nTotal) {
 static void vOnOtaEnd(bool bSuccess) {
   Serial.println(bSuccess ? "OTA update finished" : "OTA update failed");
   vRainSave(); // ElegantOTA restarts the ESP32 shortly after this
+  // New firmware may use another place in memory for these
+  vHistoryLogSave();
+  vHealthLogSave();
+  if (bSuccess) {
+    vSetRestartReason(ERestart::FirmwareUpdate);
+  }
 }
 
 // An update that was started but never sent must not stay open.

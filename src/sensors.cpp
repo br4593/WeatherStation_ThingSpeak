@@ -2,12 +2,14 @@
 
 #include <Adafruit_BME280.h>
 #include <Adafruit_SHT31.h>
+#include <jump_filter.h>
 
 #include "config.h"
 #include "i2c_bus.h"
 #include "local_clock.h"
 #include "settings.h"
 #include "station.h"
+#include "station_health.h"
 #include "station_mode.h"
 #include "uploader.h"
 
@@ -26,6 +28,10 @@ static Adafruit_BME280 s_oBme280;
 static uint32_t s_u32LastCheckMs = 0;
 static uint32_t s_u32LastClimateMs = 0;
 static bool s_bClimateDue = true;
+// More than the weather changes between two readings. A larger step must be confirmed.
+static CJumpFilter s_oTemperatureFilter(5.0f); // C
+static CJumpFilter s_oPressureFilter(5.0f);    // hPa
+static bool s_bJumpCheck = false;
 
 static bool bAdcReadRegister(uint8_t u8Register, uint16_t &u16Value) {
   uint8_t au8Data[2];
@@ -152,7 +158,20 @@ void vSensorsCorrect(const TRawClimate &stRaw, TReadings &stReadings) {
 }
 
 static void vReadClimate() {
-  vSensorsCorrect(stSensorsReadRaw(), g_stReadings);
+  TRawClimate stRaw = stSensorsReadRaw();
+  stRaw.fTemperatureC = s_oTemperatureFilter.fFilter(stRaw.fTemperatureC);
+  stRaw.fPressureHpa = s_oPressureFilter.fFilter(stRaw.fPressureHpa);
+  vSensorsCorrect(stRaw, g_stReadings);
+  for (CJumpFilter *poFilter : {&s_oTemperatureFilter, &s_oPressureFilter}) {
+    if (poFilter->bTakeWrongJump()) {
+      Serial.println("A jump in the temperature or pressure was wrong, and was dropped");
+      vHealthLogJump();
+    }
+  }
+  s_bJumpCheck = s_oTemperatureFilter.bUnconfirmed() || s_oPressureFilter.bUnconfirmed();
+  if (s_bJumpCheck) {
+    return; // the values are the previous ones: nothing new to upload
+  }
   if (isfinite(g_stReadings.fTemperatureC) || isfinite(g_stReadings.fHumidityPct)) {
     vMarkMeasured(g_stReadings.oClimateTime);
   }
@@ -189,7 +208,8 @@ void vSensorsUpdate() {
     vCheckSensors();
   }
   const uint32_t u32IntervalMs = g_stSettings.u32ClimateMinutes * k_u32MinuteMs;
-  if (bIntervalElapsed(s_u32LastClimateMs, u32IntervalMs) || s_bClimateDue) {
+  if (bIntervalElapsed(s_u32LastClimateMs, u32IntervalMs) || s_bClimateDue ||
+      (s_bJumpCheck && millis() - s_u32LastClimateMs >= k_u32JumpCheckMs)) {
     s_bClimateDue = false;
     s_u32LastClimateMs = millis();
     vReadClimate();

@@ -2,17 +2,14 @@
 
 #include <math.h>
 
+#include "checksum.h"
+
 static constexpr int16_t k_n16NoValue = INT16_MIN;
 // Stored as whole numbers: 0.1 for most values, 1 degree, 0.01 mm
 static constexpr float k_afScale[k_nHistoryValues] = {10, 10, 10, 10, 10, 1, 100};
 
-static uint32_t u32Checksum(const THistory &stHistory) { // FNV-1a
-  const uint8_t *pu8Data = reinterpret_cast<const uint8_t *>(&stHistory);
-  uint32_t u32Hash = 2166136261u;
-  for (size_t i = 0; i < offsetof(THistory, u32Checksum); i++) {
-    u32Hash = (u32Hash ^ pu8Data[i]) * 16777619u;
-  }
-  return u32Hash;
+static uint32_t u32Checksum(const THistory &stHistory) {
+  return u32Fnv1a(&stHistory, offsetof(THistory, u32Checksum));
 }
 
 static void vClearStep(THistory &stHistory, uint32_t u32Step) {
@@ -28,11 +25,13 @@ static void vClear(THistory &stHistory) {
   }
 }
 
-void vHistoryBegin(THistory &stHistory) {
-  if (stHistory.u32Checksum != u32Checksum(stHistory)) {
-    vClear(stHistory);
-    stHistory.u32Checksum = u32Checksum(stHistory);
+bool bHistoryBegin(THistory &stHistory) {
+  if (stHistory.u32Checksum == u32Checksum(stHistory)) {
+    return true;
   }
+  vClear(stHistory);
+  stHistory.u32Checksum = u32Checksum(stHistory);
+  return false;
 }
 
 void vHistoryAdd(THistory &stHistory, uint32_t u32Step,

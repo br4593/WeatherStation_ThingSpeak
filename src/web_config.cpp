@@ -160,6 +160,6 @@ void vWebConfigBegin(WebServer &oServer) {
 
 void vWebConfigUpdate() {
   if (s_bRestart && millis() - s_u32SavedMs >= k_u32RestartDelayMs) {
-    vRestartStation("settings changed");
+    vRestartStation(ERestart::SettingsChanged);
   }
 }

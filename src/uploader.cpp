@@ -92,7 +92,7 @@ static void vAfterRequest(bool bLog, int nStatus, EUploadResult eResult) {
   if (eResult == EUploadResult::Ok || eResult == EUploadResult::Refused) {
     s_u32LastReplyMs = millis();
   } else if (millis() - s_u32LastReplyMs >= k_u32NoReplyRestartMs) {
-    vRestartStation("no reply from ThingSpeak for 2 hours");
+    vRestartStation(ERestart::NoReply);
   }
 }
 

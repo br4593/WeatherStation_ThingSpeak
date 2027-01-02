@@ -29,8 +29,8 @@ struct THistory {
   uint32_t u32Checksum;
 };
 
-// Call at boot. Clears the history if the content is not valid, as after a power cut.
-void vHistoryBegin(THistory &stHistory);
+// Returns false, and clears the history, if the content is not valid, as after a power cut.
+bool bHistoryBegin(THistory &stHistory);
 // Adds a finished step. NAN = no reading. Steps that were missed stay empty.
 void vHistoryAdd(THistory &stHistory, uint32_t u32Step, const float (&afValues)[k_nHistoryValues]);
 // Sets the rain of this step and all later ones to zero. Missing values stay missing.

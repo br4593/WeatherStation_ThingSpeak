@@ -61,7 +61,7 @@ def main():
     args = parser.parse_args()
     host = args.host
 
-    for path in ["/", "/sensors", "/login"]:
+    for path in ["/", "/sensors", "/components", "/login"]:
         status, _, _ = request(host, "GET", path)
         check(f"{path} is public", status == 200, f"status {status}")
     for path in ADMIN_PAGES:

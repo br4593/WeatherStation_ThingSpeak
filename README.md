@@ -55,6 +55,7 @@ Other commands:
 In use:
 
 -   Open `http://<station ip>/` or `http://WeatherStation.local/`. The dashboard and `/sensors` show the readings, live sensor pictures and charts of the last 24 hours to everyone on your network, without a login, and cannot change anything.
+-   `/components` shows every part and wire of the station with its live state, based on the wiring diagram below. Choose a part to see what it does, its pins and what to check, or a kind of wire to follow it. No login needed. When the wiring changes, update `parts` and `wires` in `web/index.html`.
 -   The admin login chosen during setup protects everything else: `/debug` tests and calibrates the sensors, `/devices` lists what is connected to the I2C bus, `/config` changes the settings, `/system` shows the state of the station, and `/update` installs new firmware.
 -   The symbol at the top of every page shows how well the station receives the router, in four levels. `/system` shows the exact value, and the weakest and strongest since the last restart.
 -   Admin mode ends after 15 minutes without activity, with "Log out", and when the station restarts. Clicks, typing and scrolling count as activity; an open page that refreshes by itself does not. Five wrong passwords block the login for a minute.

@@ -156,6 +156,7 @@ static void vHandleSystem() {
 void vWebStatusBegin() {
   vWebOnPublic("/", vWebSendPage);
   vWebOnPublic("/sensors", vWebSendPage);
+  vWebOnPublic("/components", vWebSendPage);
   vWebOnPublic("/api/status", vHandleStatus);
   vWebOnAdminPage("/system");
   vWebOnAdminData("/api/system", vHandleSystem);

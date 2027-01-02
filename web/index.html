@@ -64,6 +64,12 @@ dialog{border:0;border-radius:18px;padding:26px;width:min(460px,calc(100vw - 32p
 .live{display:flex;align-items:center;gap:20px;margin:14px 0 8px;flex-wrap:wrap}.live>div{flex:1 1 150px}.sens .live .big{margin:0}.pic{width:112px;height:112px;flex:none}.pic .line{fill:none;stroke:var(--line);stroke-width:8;stroke-linecap:round}.pic .fill{fill:none;stroke:var(--c1);stroke-width:8;stroke-linecap:round}.pic .body{fill:var(--c1)}.pic .hand{fill:var(--c2)}.pic .glass{fill:var(--soft);stroke:var(--line);stroke-width:2}.pic text{fill:var(--dim);font-size:11px;font-weight:600;text-anchor:middle}.pic .move{transition:transform 1.2s ease-out,stroke-dasharray 1.2s ease-out;transform-box:view-box;transform-origin:60px 60px}.pic .x{display:none;stroke:var(--bad);stroke-width:5;stroke-linecap:round}.pic.off .val{opacity:.18}.pic.off .x.dead{display:block}
 .pick label{display:flex;gap:12px;padding:12px 0;cursor:pointer}.pick input{width:22px;min-height:22px;flex:none;margin:2px 0 0;accent-color:var(--act)}.pick small{display:block}#ro .verdict{font-size:20px;font-weight:700;color:var(--ok)}#ro .verdict.no{color:var(--bad)}#ro>*{margin-bottom:10px}
 .dev{border-top:1.5px solid var(--line);padding-block:16px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center}.dev code{font:700 20px/1.3 ui-monospace,Consolas,monospace;width:64px}.dev>div{flex:1 1 220px}.dev .st{margin-inline-start:0}
+#map{display:block;width:100%;min-width:860px}#map .w{fill:none;stroke:var(--k);stroke-width:2.5;stroke-linejoin:round}#map .w.bad{stroke-dasharray:2 6}#map .w.on{stroke-width:4.5;stroke-dasharray:10 6;animation:flow .8s linear infinite}#map .dim{opacity:.16}@keyframes flow{to{stroke-dashoffset:-16}}
+.part{cursor:pointer;outline:none}.part rect{fill:var(--bg);stroke:var(--dim);stroke-width:2}.part.ok rect{stroke:var(--ok)}.part.no rect{stroke:var(--bad);stroke-width:3.5}.part:hover rect{fill:var(--soft)}.part.on rect{fill:var(--act);stroke:var(--act)}.part:focus-visible rect{stroke:var(--hot);stroke-width:4}
+.part text{text-anchor:middle;fill:var(--ink)}.part .n{font-size:15px;font-weight:700}.part .v{font-size:13px;fill:var(--dim)}.part.no .v{fill:var(--bad);font-weight:700}.part.on text,.part.on.no .v{fill:var(--onact)}
+.v12{--k:#d5362b}.v5{--k:#c06a00}.v33{--k:#2c9443}.i2c{--k:#3b7be0}.i2c5{--k:#9258dc}.sig{--k:#a08600}.ctl{--k:#75878f}.net{--k:#0f95a8}
+#kinds{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 16px}.kind{background:none;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line);padding:6px 14px}.kind[aria-pressed=true]{box-shadow:inset 0 0 0 2.5px var(--k)}.kind i,.links i{width:20px;height:4px;border-radius:2px;background:var(--k);flex:none}
+#pd{border-top:2px solid var(--ink);margin-top:18px;padding-block:20px 10px;min-height:150px}#pd h2{display:flex;align-items:center;gap:10px}#pd p{margin-top:12px}#pd h3{margin:4px 0 10px}#pd .links{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}.links button{padding:6px 14px}
 progress{width:100%;height:10px;accent-color:var(--act)}#lf{display:grid;gap:16px;max-width:360px}#lf .e{color:var(--bad);font-weight:600;min-height:1.5em}#again::backdrop{background:#04141bf2}#again #lf{margin-top:16px}
 @media(max-width:860px){.fields{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:minmax(0,1fr)}.charts{grid-template-columns:minmax(0,1fr)}header nav a{padding-inline:10px}.sky .in{grid-template-columns:minmax(0,1fr) minmax(0,320px)}}
 @media(max-width:700px){
@@ -71,7 +77,7 @@ header nav{position:fixed;inset:auto 0 0;background:var(--sea);z-index:4;display
 body{padding-bottom:70px}.save{bottom:66px}.sky .in{grid-template-columns:minmax(0,1fr);padding-block:26px 34px}#compass{max-width:340px;margin:auto}
 .now{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 0}.now>div:nth-child(odd){padding-inline-start:0;border:0}.pairs{grid-template-columns:minmax(0,1fr)}.four{grid-template-columns:repeat(2,minmax(0,1fr))}.ver a{margin-inline-start:0;width:100%}.group>summary small{display:none}#toast{bottom:84px}.now b{font-size:28px;white-space:nowrap}.now .fault{white-space:normal}.now>div{padding-inline:16px 0}.sens>h2{font-size:21px}}
 @media(max-width:460px){.fields{grid-template-columns:minmax(0,1fr)}}
-@media(prefers-reduced-motion:reduce){#vane,.pic .move{transition:none}}
+@media(prefers-reduced-motion:reduce){#vane,.pic .move{transition:none}#map .w.on{animation:none}}
 [hidden]{display:none!important}td.no{color:var(--bad);font-weight:600}.warn{padding:14px 0;font-weight:600;color:var(--bad)}.big+.adm{margin-top:2px}
 @media(max-width:460px){table{font-size:14px}th,td{padding-inline-end:8px}}
 /* Hebrew: the page is mirrored, but pictures, charts and typed values are not */
@@ -116,8 +122,8 @@ svg,.plot{direction:ltr}[dir=rtl] .tip{direction:rtl}[dir=rtl] h1,[dir=rtl] h2{l
 </section>
 
 <section id="p-sensors"><div class="in"><div class="head"><h1 id="sh">Sensors</h1><p class="pub">Live readings and the state of each sensor.</p><p class="adm">Check each sensor and correct its readings. Every change is shown first and saved only after you confirm.</p></div>
-<div class="row pub" style="padding-bottom:28px"><a class="btn" href="/debug"><svg class="i"><use href="#lock"/></svg>Calibrate sensors</a></div>
-<div class="row adm" style="padding-bottom:28px"><label class="f" for="minutes" style="flex:0 1 150px"><span>Maintenance for</span><select id="minutes"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></label><button id="testStart">Start maintenance</button><button class="alt" id="switchOff">Switch the station off…</button><button class="alt" data-do="check">Check sensors again</button><a class="btn alt" href="/devices">Connected devices</a></div>
+<div class="row pub" style="padding-bottom:28px"><a class="btn" href="/debug"><svg class="i"><use href="#lock"/></svg>Calibrate sensors</a><a class="btn alt" href="/components">Components</a></div>
+<div class="row adm" style="padding-bottom:28px"><label class="f" for="minutes" style="flex:0 1 150px"><span>Maintenance for</span><select id="minutes"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></label><button id="testStart">Start maintenance</button><button class="alt" id="switchOff">Switch the station off…</button><button class="alt" data-do="check">Check sensors again</button><a class="btn alt" href="/devices">Connected devices</a><a class="btn alt" href="/components">Components</a></div>
 <div class="cols"><div>
 <article class="sens"><h2><svg class="i"><use href="#wind"/></svg>Wind speed<span class="st" id="s-wind"></span></h2><div class="live"><svg class="pic" id="g-wind" viewBox="0 0 120 120" aria-hidden="true"></svg><div><p class="big" id="v-wind"></p></div></div>
 <div class="adm"><small id="wr"></small>
@@ -145,6 +151,10 @@ svg,.plot{direction:ltr}[dir=rtl] .tip{direction:rtl}[dir=rtl] h1,[dir=rtl] h2{l
 <section id="p-devices"><div class="in"><div class="head"><h1>Connected devices</h1><p>Lists everything that answers on the sensor cable (I2C). Measuring goes on during a scan. After you connect a new sensor, scan again to see it here.</p></div>
 <div class="row" style="padding-bottom:20px"><button id="scan">Scan now</button><a class="btn alt" href="/debug">Back to sensors</a></div>
 <progress id="sp" max="100" hidden aria-label="Scan progress"></progress><div id="devs"></div></div></section>
+
+<section id="p-components"><div class="in"><div class="head"><h1>Components</h1><p>Every part of the station and how it is connected. The colours show what works right now.</p></div>
+<div id="kinds"></div><div class="scroll"><svg id="map" viewBox="0 0 1075 690" role="group" aria-label="Wiring of the station"></svg></div><div id="pd" aria-live="polite"></div>
+<div class="row" style="padding-bottom:20px"><a class="btn alt" href="/sensors">Back to sensors</a></div></div></section>
 
 <section id="p-login"><div class="in"><div class="head"><h1>Log in</h1><p>Settings, calibration and updates are for the admin. Use the web user and password chosen during setup.</p></div><div id="lh"><form id="lf"><label class="f" for="lu"><span>User</span><input id="lu" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label class="f" for="lp"><span>Password</span><input id="lp" name="password" type="password" autocomplete="current-password" required></label><p class="e" id="le" role="alert"></p><button>Log in</button></form></div></div></section>
 
@@ -248,11 +258,11 @@ $('lang').onclick=()=>{
 // The station sends this one file for every address. It checks the login itself: an admin
 // address and its data are refused without it, whatever this script does.
 const path=location.pathname;
-const page={'/sensors':'sensors','/debug':'sensors','/config':'settings','/system':'system','/devices':'devices','/login':'login'}[path]||'dashboard';
+const page={'/sensors':'sensors','/debug':'sensors','/config':'settings','/system':'system','/devices':'devices','/components':'components','/login':'login'}[path]||'dashboard';
 const admin=path==='/debug'; // calibration controls on the sensors page
 const needsLogin=admin||['settings','system','devices'].includes(page);
 $('nav').innerHTML=[['/','dashboard','Dashboard','home'],['/sensors','sensors','Sensors','gauge'],['/config','settings','Settings','cog',1],['/system','system','System','chip',1]]
-  .map(([h,p,t,i,l])=>`<a href="${h}"${p===(page==='devices'?'sensors':page)?' aria-current="page"':''}>${icon(i)}${t}${l?'<svg class="i lock" role="img" aria-label="(admin login)"><use href="#lock"/></svg>':''}</a>`).join('');
+  .map(([h,p,t,i,l])=>`<a href="${h}"${p===(page==='devices'||page==='components'?'sensors':page)?' aria-current="page"':''}>${icon(i)}${t}${l?'<svg class="i lock" role="img" aria-label="(admin login)"><use href="#lock"/></svg>':''}</a>`).join('');
 $('p-'+page).classList.add('on');
 all(admin?'.pub':'.adm',e=>e.remove());
 if(admin)$('sh').textContent='Sensors & calibration';
@@ -772,6 +782,108 @@ function startCalibration(){
   repeat(refresh,2000);
 }
 
+// ---- Components: docs/wiring_diagram.png and docs/pcb_easyeda.json, with live states ----
+const wireKinds={v12:'12 V',v5:'5 V',v33:'3.3 V',i2c:'I2C at 3.3 V',i2c5:'I2C at 5 V',sig:'Sensor signal',ctl:'Control',net:'WiFi'};
+const windPins=[['Plug pin 1','12 V, brown wire'],['Plug pin 2','Ground, black wire'],['Plug pin 3','Signal –'],['Plug pin 4','Signal +'],['Plug pin 5','Not used']];
+const i2cPins=[['Plug pin 1','3.3 V'],['Plug pin 2','Ground'],['Plug pin 3','SDA'],['Plug pin 4','SCL']];
+// id: [name, x, y, width, height, part, what it does, pins, what to check]
+const parts={
+  supply:['Power supply',20,60,150,58,'P1','Feeds the whole station with 12 V.',[['Plug pin 1','12 V'],['Plug pin 2','Ground']],'If everything is dark, check the adapter and the two-pin plug.'],
+  c33:['3.3 V converter',250,60,150,58,'U2, DD2712SA','Makes 3.3 V from 12 V, for the ESP32 and the 3.3 V sensors.',[['Pin 1','Ground'],['Pin 2','3.3 V out'],['Pin 3','12 V in']],'The station cannot run without it.'],
+  c5:['5 V converter',520,60,150,58,'U1, DD2712SA','Makes 5 V from 12 V, for the ADS1115 and the level converter.',[['Pin 1','Ground'],['Pin 2','5 V out'],['Pin 3','12 V in']],'If only the wind sensors fail, measure its 5 V output.'],
+  esp:['ESP32',230,250,170,190,'ESP32-WROOM','Reads the sensors, serves these pages and uploads to ThingSpeak.',[['GPIO 22','SCL'],['GPIO 21','SDA'],['GPIO 19','Green light'],['GPIO 18','Red light'],['GPIO 15','Config button'],['EN','Reset button'],['GPIO 16, 17','Free, on P13 and P14']],'This page comes from it, so it is running.'],
+  llc:['Level converter',480,195,150,58,'U3, 4 channels','Connects the 3.3 V sensor cable to the 5 V side of the ADS1115.',[['LV1, HV1','SCL'],['LV2, HV2','SDA'],['LV','3.3 V'],['HV','5 V']],'If only the wind sensors fail, check it after the 5 V converter.'],
+  ads:['ADS1115',700,195,150,58,'U4','Measures the voltages of the wind sensors.',[['VDD','5 V'],['A0','Wind direction'],['A1','Wind speed'],['A2, A3','Free, on P15 and P16'],['Usual address','0x48']],'If it does not respond, check 5 V, the level converter and its address.'],
+  speed:['Wind speed',900,150,150,58,'P21','Turns the wind speed into a voltage.',windPins,'The station cannot notice a cut wire here: it can look like calm air.'],
+  dir:['Wind direction',900,240,150,58,'P22','Turns the wind direction into a voltage, in 8 steps.',windPins,'The station cannot notice a cut wire here: it can look like north.'],
+  sht:['SHT31',700,310,150,58,'I2C 3.3 V','Measures temperature and humidity.',[...i2cPins,['Usual address','0x44']],'If only this sensor fails, check its plug and its address.'],
+  bme:['BME280',700,390,150,58,'I2C 3.3 V','Measures the air pressure.',[...i2cPins,['Usual address','0x76']],'If only this sensor fails, check its plug and its address.'],
+  rain:['Rain gauge board',700,470,150,58,'DFRobot Gravity','Counts the tips of the rain bucket.',[['+','3.3 V'],['–','Ground'],['C/R','SCL'],['D/T','SDA'],['Address','0x1D']],'Its switch must be at I2C, not UART. If it does not respond, switch the 12 V off and on: it has no switch of its own.'],
+  bucket:['Rain bucket',900,470,150,58,'MS-WH-SP-RG','Tips over each time it is full.',[['Cable','RJ11']],'If rain is not counted, clean the funnel and check the RJ11 cable. Then use "Test rain gauge".'],
+  net:['ThingSpeak',20,300,150,58,'Over WiFi','Receives the readings through your router.',[],'If uploads fail, check the WiFi signal and the write key.'],
+  cfg:['Config button',20,400,150,58,'P17, latching','Opens the WiFi setup when held for 3 seconds.',[['GPIO 15','Pressed = ground']],'Press it again to release it.'],
+  rst:['Reset button',20,480,150,58,'P18, momentary','Restarts the ESP32.',[['EN','Pressed = ground']],'The rain totals are kept.'],
+  q1:['MOSFET Q1',215,510,100,48,'IRLB8748PBF','Switches the 12 V red light.',[['Gate','GPIO 18, through 100 Ω'],['Gate to ground','10 kΩ']],'If the red light stays dark, check its 12 V first.'],
+  q2:['MOSFET Q2',330,510,100,48,'IRLB8748PBF','Switches the 12 V green light.',[['Gate','GPIO 19, through 100 Ω'],['Gate to ground','10 kΩ']],'If the green light stays dark, check its 12 V first.'],
+  red:['Red light',215,600,100,48,'P19, 12 V','Shows the state of the station.',[],'Its brightness is on the settings page.'],
+  green:['Green light',330,600,100,48,'P20, 12 V','On = connected, blinking = no WiFi.',[],'Its brightness is on the settings page.']};
+// from, to, kind, route
+const wires=[
+  ['supply','c33','v12','170 89 250 89'],['supply','c5','v12','95 60 95 30 595 30 595 60'],
+  ['supply','speed','v12','95 60 95 30 1065 30 1065 179 1050 179'],['supply','dir','v12','95 60 95 30 1065 30 1065 269 1050 269'],
+  ['supply','red','v12','20 89 8 89 8 675 265 675 265 648'],['supply','green','v12','20 89 8 89 8 675 380 675 380 648'],
+  ['c33','esp','v33','325 118 325 250'],['c33','llc','v33','325 118 325 160 540 160 540 195'],
+  ['c33','sht','v33','325 118 325 160 445 160 445 328 700 328'],['c33','bme','v33','325 118 325 160 445 160 445 408 700 408'],
+  ['c5','llc','v5','595 118 595 195'],['c5','ads','v5','595 118 595 140 775 140 775 195'],
+  ['esp','llc','i2c','400 300 465 300 465 224 480 224'],['esp','sht','i2c','400 300 465 300 465 350 700 350'],
+  ['esp','bme','i2c','400 300 465 300 465 430 700 430'],['esp','rain','i2c','400 300 465 300 465 510 700 510'],
+  ['llc','ads','i2c5','630 224 700 224'],['speed','ads','sig','900 179 875 179 875 210 850 210'],['dir','ads','sig','900 269 875 269 875 240 850 240'],
+  ['bucket','rain','sig','900 499 850 499'],['c33','rain','v33','325 118 325 160 445 160 445 488 700 488'],
+  ['cfg','esp','ctl','170 429 185 429 185 405 230 405'],['rst','esp','ctl','170 509 205 509 205 428 230 428'],
+  ['esp','q1','ctl','265 440 265 510'],['esp','q2','ctl','380 440 380 510'],['q1','red','ctl','265 558 265 600'],['q2','green','ctl','380 558 380 600'],
+  ['esp','net','net','230 329 170 329']];
+let partShown='',kindShown='';
+// What is known about each part: [class, text]. Only the sensors are checked by the station;
+// the others follow from them, or are not known.
+function partStates(s){
+  const sensor=(ok,bit,text)=>{const why=silent(s,bit);return why?['calm',why]:ok?['ok',text]:['no','Not responding']};
+  const value=(k,v)=>v===null?'No reading yet':`${show(k,v)} ${unit(k)[0]}`;
+  const wind=(v,text)=>{const w=sensor(s.ads,WIND,text);return w[0]==='no'?['calm','Not known']:w[0]==='ok'&&v===null?['no','No valid signal']:w};
+  const ads=sensor(s.ads,WIND,'Working'),from5=ads[0]==='ok'?ads:['calm','Not known'],free=['calm','Not checked'];
+  const board=sensor(s.rain,RAIN,'Working');
+  return{supply:['ok','Working'],c33:['ok','Working'],esp:['ok','Working'],c5:from5,llc:from5,ads,
+    speed:wind(s.speed,value('wind',s.speed)),dir:wind(s.dir,s.dir===null?'':dirName(s.dir)),
+    sht:sensor(s.sht,CLIMATE,value('temp',s.t)),bme:sensor(s.bme,PRESSURE,value('press',s.p)),
+    rain:board,bucket:board[0]==='ok'?['ok',s.rainTime?value('rain',s.rDay)+' today':'Waiting for the clock']:['calm',board[0]==='no'?'Not known':board[1]],
+    net:!s.uploads?['calm','Uploads are off']:s.state>=4?['calm','Uploads are paused']:s.uploadAge<0?['calm','No upload yet']:s.uploadAge>7200?['no','No upload for hours']:['ok','Uploads work'],
+    cfg:free,rst:free,q1:free,q2:free,
+    red:['calm',['On','On','Blinking','Blinking fast','Double blink','One short flash'][s.state]],green:['ok','On']};
+}
+function startComponents(){
+  const line=r=>'M'+r.split(' ').map((n,i)=>i&&i%2===0?'L'+n:n).join(' ');
+  $('map').innerHTML=wires.map(([a,b,k,r],i)=>`<path class="w ${k}" id="w${i}" d="${line(r)}"/>`).join('')+
+    Object.entries(parts).map(([id,[name,x,y,w,h]])=>`<g class="part" id="c-${id}" tabindex="0" role="button" aria-label="${name}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="9"/><text class="n" x="${x+w/2}" y="${y+h/2-4}">${name}</text><text class="v" x="${x+w/2}" y="${y+h/2+15}"></text></g>`).join('');
+  for(const id in parts){
+    const g=$('c-'+id),pick=()=>{partShown=partShown===id?'':id;kindShown='';drawPart()};
+    g.onclick=pick;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick()}};
+  }
+  $('kinds').innerHTML=Object.entries(wireKinds).map(([k,n])=>`<button class="kind ${k}" data-kind="${k}" aria-pressed="false"><i></i><span>${n}</span></button>`).join('');
+  all('[data-kind]',b=>b.onclick=()=>{kindShown=kindShown===b.dataset.kind?'':b.dataset.kind;partShown='';drawPart()});
+  $('map').onkeydown=e=>{if(e.key==='Escape'){partShown=kindShown='';drawPart()}};
+  drawPart();
+}
+function drawPart(){
+  const near=new Set(partShown?[partShown]:[]),any=partShown||kindShown;
+  wires.forEach(([a,b,k],i)=>{
+    const on=partShown?a===partShown||b===partShown:k===kindShown;
+    if(on)near.add(a).add(b);
+    $('w'+i).classList.toggle('on',!!any&&on);$('w'+i).classList.toggle('dim',!!any&&!on);
+  });
+  for(const id in parts){
+    $('c-'+id).classList.toggle('dim',!!any&&!near.has(id));$('c-'+id).classList.toggle('on',id===partShown);
+    $('c-'+id).setAttribute('aria-pressed',id===partShown);
+  }
+  all('[data-kind]',b=>b.setAttribute('aria-pressed',b.dataset.kind===kindShown));
+  if(!partShown){$('pd').innerHTML='<p class="dim">Choose a part to see what it does and how it is connected, or a kind of wire to follow it.</p>';return}
+  const[name,,,,,part,what,pins,check]=parts[partShown];
+  const row=(a,b)=>`<div><dt>${a}</dt><dd>${b}</dd></div>`;
+  $('pd').innerHTML=`<div class="cols"><div><h2><span>${name}</span><span class="st" id="ps"></span></h2><small>${part}</small><p>${what}</p><p><b>What to check</b><br><span>${check}</span></p></div><div>`+
+    `<h3>Connected to</h3><div class="links">${wires.filter(w=>w[0]===partShown||w[1]===partShown).map(([a,b,k])=>{const o=a===partShown?b:a;return`<button class="alt" data-part="${o}"><i class="${k}"></i><span>${parts[o][0]}</span><small>${wireKinds[k]}</small></button>`}).join('')}</div>`+
+    (pins.length?`<h3>Pins</h3><dl>${pins.map(([a,b])=>row(a,b)).join('')}</dl>`:'')+'</div></div>';
+  all('[data-part]',b=>b.onclick=()=>{partShown=b.dataset.part;drawPart();$('c-'+partShown).focus({preventScroll:true});$('c-'+partShown).scrollIntoView({block:'nearest',inline:'center'})});
+  if(S)drawComponents(S);
+}
+function drawComponents(s){
+  const states=partStates(s);
+  for(const id in parts){
+    const[c,text]=states[id],g=$('c-'+id),v=g.querySelector('.v');
+    g.classList.remove('ok','no','calm');g.classList.add(c);
+    if(v.dataset.text!==text){v.dataset.text=text;v.textContent=text}
+  }
+  wires.forEach(([a,b],i)=>$('w'+i).classList.toggle('bad',states[a][0]==='no'||states[b][0]==='no'));
+  if(partShown){const[c,text]=states[partShown];if($('ps').dataset.text!==text){$('ps').dataset.text=text;$('ps').textContent=text}$('ps').className='st '+c}
+}
+
 // ---- Settings: the station sends the list of fields ----
 const icons={'Login and setup network':'lock','Language and units':'ruler',ThingSpeak:'up',Calibration:'gauge','Rain totals':'drop',Timing:'clock','Lights and sensors':'chip'};
 const TEXT=0,SECRET=1,HEX=3,CHOICE=5;
@@ -860,6 +972,7 @@ function drawStatus(s){
   if(!admin)drawTest(s.test);
   if(page==='dashboard'){if(first)drawUnits();drawDashboard();if(first)drawHistory()}
   if(page==='sensors'&&!admin)drawSensors(s);
+  if(page==='components')drawComponents(s);
 }
 if(page==='dashboard'){
   drawCompass();
@@ -868,12 +981,13 @@ if(page==='dashboard'){
 }
 if(page==='sensors'){drawPictures();repeat(async()=>{await loadHistory();if(!admin&&S)drawSensors(S)},300000)}
 if(page==='devices'){$('scan').onclick=async()=>{if(await act('scan'))watchScan()};watchScan()}
+if(page==='components')startComponents();
 if(page==='login')$('lu').focus();
 if(needsLogin)startSession();
 if(admin)startCalibration();
 if(page==='settings')startSettings();
 if(page==='system')repeat(async()=>{level=(await call('/api/status')).wifi;drawSystem(await call('/api/system'))},10000);
-if(page==='dashboard'||page==='sensors'&&!admin)repeat(async()=>drawStatus(await call('/api/status')),4000);
+if(page==='dashboard'||page==='components'||page==='sensors'&&!admin)repeat(async()=>drawStatus(await call('/api/status')),4000);
 else repeat(async()=>drawStatus(await call('/api/status')),15000);
 }</script>
 </body></html>
